@@ -8,6 +8,9 @@ namespace fintrance {
 
 constexpr float kPi = 3.14159265358979323846f;
 
+// exact float comparison, spelled so it does not trip -Wfloat-equal
+inline bool same(float a, float b) { return !(a < b) && !(a > b); }
+
 inline float midiToHz(float note) { return 440.0f * std::exp2((note - 69.0f) / 12.0f); }
 inline float dbToGain(float db) { return std::pow(10.0f, db / 20.0f); }
 

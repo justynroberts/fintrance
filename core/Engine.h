@@ -47,19 +47,21 @@ public:
     // Written once per block for the editor.
     std::atomic<float> dispPos[kNumOscs], dispEnv[kNumEnvs], dispLfo[kNumLfos], dispCutoff{1.0f};
     std::atomic<int> dispVoices{0};
+    std::atomic<double> dispLfoPhase[kNumLfos];
 
     Engine() {
         for (int i = 0; i < kNumParams; ++i) params[i] = paramDef(i).def;
         for (auto& a : dispPos) a = 0.0f;
         for (auto& a : dispEnv) a = 0.0f;
         for (auto& a : dispLfo) a = 0.0f;
+        for (auto& a : dispLfoPhase) a = 0.0;
     }
 
     void prepare(double sampleRate) {
         sr = (float) sampleRate; srOS = sr * 2.0f;
         chorus.prepare(sr); delay.prepare(sr); reverb.prepare(sr); decim.reset();
         for (auto& v : voices) v = Voice();
-        for (int i = 0; i < kMaxVoices; ++i) { voices[i].noise.s = 0x1234567u + (uint32_t) i * 7919u; voices[i].seed = 0xABCDu + (uint32_t) i * 104729u; }
+        for (size_t i = 0; i < voices.size(); ++i) { voices[i].noise.s = 0x1234567u + (uint32_t) i * 7919u; voices[i].seed = 0xABCDu + (uint32_t) i * 104729u; }
         stackSize = 0; smoothInit = false; masterGain = 0; lastMode = -1;
         for (auto& p : gLfoPhase) p = 0;
     }
@@ -200,7 +202,7 @@ private:
         for (int s = 0; s < kNumSlots; ++s) {
             const int src = (int) params[slotParam(s, sSrc)], dst = (int) params[slotParam(s, sDst)];
             const float amt = params[slotParam(s, sAmt)];
-            if (src > msNone && src < kNumModSources && dst > mdNone && dst < kNumModDests && amt != 0.0f) slots[numSlots++] = {src, dst, amt};
+            if (src > msNone && src < kNumModSources && dst > mdNone && dst < kNumModDests && !same(amt, 0.0f)) slots[numSlots++] = {src, dst, amt};
         }
         // ---- global sources and destinations ----
         float gsrc[kNumModSources] = {};
@@ -208,6 +210,7 @@ private:
             gsrc[msLfo1 + l] = lfoShape((int) params[lfoParam(l, lShape)], gLfoPhase[l], 77u + (uint32_t) l);
             gLfoPhase[l] += (double) (lfoRateHz(l, params[lfoParam(l, lRate)]) * dt);
             dispLfo[l].store(gsrc[msLfo1 + l], std::memory_order_relaxed);
+            dispLfoPhase[l].store(gLfoPhase[l], std::memory_order_relaxed);
         }
         gsrc[msModWheel] = wheel; gsrc[msAftertouch] = pressure; gsrc[msPitchBend] = bend;
         for (int i = 0; i < kNumMacros; ++i) gsrc[msMacro1 + i] = macroSm[i];

@@ -1,0 +1,26 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Validate the AU
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/FinTrance_artefacts/Release/AU/FinTrance.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Ftrn Fntl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FinTrance-macOS
+          path: |
+            build/FinTrance_artefacts/Release/VST3
+            build/FinTrance_artefacts/Release/AU
+            build/FinTrance_artefacts/Release/Standalone

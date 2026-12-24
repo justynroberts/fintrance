@@ -114,12 +114,18 @@ struct ParamDef {
         if (skew == Skew::Log) return std::log(v / min) / std::log(max / min);
         return max > min ? (v - min) / (max - min) : 0.0f;
     }
+    // Results are snapped to a fine decimal grid so that fromNorm(toNorm(v)) == v exactly.
+    // Without that, a value drifts by one float step each time a host or a saved state round-trips it.
     float fromNorm(float n) const {
         n = std::clamp(n, 0.0f, 1.0f);
-        if (skew == Skew::Log) return min * std::pow(max / min, n);
-        float v = min + n * (max - min);
-        if (kind != Kind::Float) v = std::round(v);
-        return v;
+        if (skew == Skew::Log) {
+            const double v = (double) min * std::pow((double) max / (double) min, (double) n);
+            const double mag = std::pow(10.0, 5.0 - std::floor(std::log10(v)));
+            return std::clamp((float) (std::round(v * mag) / mag), min, max);
+        }
+        if (kind != Kind::Float) return std::round(min + n * (max - min));
+        const double step = ((double) max - (double) min) * 1e-6;
+        return std::clamp((float) (std::round(((double) min + (double) n * ((double) max - (double) min)) / step) * step), min, max);
     }
 };
 

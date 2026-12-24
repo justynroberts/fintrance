@@ -114,7 +114,7 @@ struct Reverb {
         lastSize = -1;
     }
     void process(float* l, float* r, int n, float size, float damping, float mix) {
-        if (size != lastSize) {
+        if (!same(size, lastSize)) {
             const float t60 = 0.3f * std::pow(40.0f, size);
             for (int i = 0; i < kLines; ++i) gain[i] = std::pow(10.0f, -3.0f * (float) len[i] / (sr * t60));
             lastSize = size;

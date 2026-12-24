@@ -3,6 +3,7 @@
 #include "Fft.h"
 #include "Params.h"
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <random>

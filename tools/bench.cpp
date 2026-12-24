@@ -2,6 +2,8 @@
 #include "../core/Engine.h"
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <vector>
 using namespace fintrance;
 int main(int argc, char** argv) {
     const int unison = argc > 1 ? std::atoi(argv[1]) : 8, voices = argc > 2 ? std::atoi(argv[2]) : 16;
