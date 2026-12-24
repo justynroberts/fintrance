@@ -243,6 +243,12 @@ void FinTranceProcessor::applyState(const juce::ValueTree& stateIn) {
     state.removeChild(tables, nullptr);
     restoring = true;
     apvts.replaceState(state);
+    // JUCE keeps a switch's raw host value (0.88 counts as on) and skips the restore when the on/off state already matches.
+    for (auto* p : ranged)
+        if (p->isBoolean()) {
+            const float snapped = p->getValue() >= 0.5f ? 1.0f : 0.0f;
+            if (!same(p->getValue(), snapped)) p->setValueNotifyingHost(snapped);
+        }
     restoring = false;
     currentProgram = juce::jlimit(0, getNumPrograms() - 1, (int) state.getProperty("program", 0));
     currentPatchName = state.getProperty("patchName", getProgramName(currentProgram)).toString();

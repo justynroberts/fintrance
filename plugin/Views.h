@@ -11,13 +11,12 @@ public:
     RibbonView(FinTranceProcessor& p, int oscIndex) : proc(p), osc(oscIndex) { setTitle(oscIndex == 0 ? "Osc A wavetable" : "Osc B wavetable"); setMouseCursor(juce::MouseCursor::LeftRightResizeCursor); }
 
     void tick() {
-        const auto* t = proc.displayTable(osc);
+        const bool swapped = syncTable();
         const float pos = proc.engine.dispVoices.load() > 0 ? proc.engine.dispPos[osc].load() : proc.raw(fintrance::oscParam(osc, fintrance::oPos))->load();
         const float warp = proc.raw(fintrance::oscParam(osc, fintrance::oWarp))->load();
         const int mode = (int) proc.raw(fintrance::oscParam(osc, fintrance::oWarpMode))->load();
         const bool on = proc.raw(fintrance::oscParam(osc, fintrance::oOn))->load() > 0.5f;
-        if (t != table || std::abs(pos - shownPos) > 0.0005f || !fintrance::same(warp, shownWarp) || mode != shownMode || on != shownOn) {
-            if (t != table) { table = t; analyse(); cache = {}; }
+        if (swapped || std::abs(pos - shownPos) > 0.0005f || !fintrance::same(warp, shownWarp) || mode != shownMode || on != shownOn) {
             shownPos = pos; shownWarp = warp; shownMode = mode; shownOn = on; repaint();
         }
     }
@@ -26,6 +25,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         const auto& lk = Look::of(*this); const auto& pal = lk.pal;
+        syncTable(); // a patch change since the last tick may have freed the table we were showing
         if (table == nullptr) return;
         const juce::Colour dye = lk.role(osc == 0 ? Role::A : Role::B);
         const auto map = mapArea(), wave = waveArea();
@@ -75,6 +75,13 @@ private:
     static constexpr int kHarm = 96; // harmonics shown, log-spaced rows
     juce::Rectangle<int> mapArea() const { return getLocalBounds().withTrimmedRight(96).reduced(0, 3); }
     juce::Rectangle<int> waveArea() const { return getLocalBounds().removeFromRight(84); }
+    // Pick up the current table. The pointer is only good until control returns to the message loop.
+    bool syncTable() {
+        const auto* t = proc.displayTable(osc);
+        if (t == table) return false;
+        table = t; analyse(); cache = {};
+        return true;
+    }
     void analyse() { // magnitude of each harmonic in each frame, in dB
         spectra.clear();
         if (table == nullptr) return;

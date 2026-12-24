@@ -80,7 +80,9 @@ inline void additive(const std::vector<double>& amp, const std::vector<double>& 
     for (size_t k = 1; k < amp.size() && k < (size_t) N / 2; ++k) {
         const double ph = k < phase.size() ? phase[k] : 0.0;
         // amp * sin(kx + ph)
-        const std::complex<double> c = std::polar(amp[k] * 0.5 * N, ph - 1.5707963267948966);
+        // Not std::polar: amplitudes can be negative, which it leaves undefined (NaN on Apple's libc++).
+        const double mag = amp[k] * 0.5 * N, ang = ph - 1.5707963267948966;
+        const std::complex<double> c(mag * std::cos(ang), mag * std::sin(ang));
         s[k] = c;
         s[(size_t) N - k] = std::conj(c);
     }

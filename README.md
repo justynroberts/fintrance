@@ -95,7 +95,7 @@ Click the folder icon next to an oscillator's table name and pick a WAV. FinTran
 
 ## Known limits in v0.2
 
-- Built and tested on Linux only so far. The macOS build is configured, and CI runs it with `auval`, but nobody has opened it in Ableton Live or Logic yet.
+- The macOS build passes `auval` and pluginval, but it has not been played in Ableton Live or Logic yet.
 - Sync and FM warp alias at extreme settings. The whole voice runs at 2x, which helps, but hard sync is not band-limited.
 - A synced LFO follows the host tempo but not the song position, so it does not restart on the bar. The pattern generator does follow song position.
 - Pattern steps land on a 16-sample grid, about a third of a millisecond at 48 kHz, not on the exact sample.
