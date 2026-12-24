@@ -21,7 +21,9 @@ static Result render(int index, float masterDb, std::vector<float>* outL = nullp
     // a short phrase: bass patches play low single notes, everything else a triad then a higher triad
     struct Ev { int at, note; bool on; };
     std::vector<Ev> ev;
-    if (cat == "Bass") for (int i = 0; i < 8; ++i) { ev.push_back({i * 12000, 33 + (i % 3) * 5, true}); ev.push_back({i * 12000 + 9000, 33 + (i % 3) * 5, false}); }
+    const bool lowPattern = cat == "Pattern" && e.params[oscParam(0, oOct)] < 0;
+    if (lowPattern) ev = {{0, 33, true}, {96000, 33, false}, {110000, 36, true}, {200000, 36, false}};
+    else if (cat == "Bass") for (int i = 0; i < 8; ++i) { ev.push_back({i * 12000, 33 + (i % 3) * 5, true}); ev.push_back({i * 12000 + 9000, 33 + (i % 3) * 5, false}); }
     else if (mono || cat == "FX") { ev = {{0, 60, true}, {48000 * 4, 60, false}}; if (mono) ev = {{0, 60, true}, {40000, 60, false}, {48000, 67, true}, {88000, 67, false}, {96000, 72, true}, {180000, 72, false}}; }
     else ev = {{0, 57, true}, {0, 60, true}, {0, 64, true}, {96000, 57, false}, {96000, 60, false}, {96000, 64, false}, {110000, 62, true}, {110000, 65, true}, {110000, 69, true}, {110000, 74, true}, {200000, 62, false}, {200000, 65, false}, {200000, 69, false}, {200000, 74, false}};
     for (int at = 0; at < N; at += block) {

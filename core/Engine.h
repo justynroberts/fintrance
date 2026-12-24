@@ -1,6 +1,7 @@
 // The FinTrance synth engine: voices, modulation matrix, oversampled bus, effects.
 // No JUCE, no allocation after prepare(), safe to call from an audio thread.
 #pragma once
+#include "Arp.h"
 #include "Dsp.h"
 #include "Fx.h"
 #include "Params.h"
@@ -48,6 +49,11 @@ public:
     std::atomic<float> dispPos[kNumOscs], dispEnv[kNumEnvs], dispLfo[kNumLfos], dispCutoff{1.0f};
     std::atomic<int> dispVoices{0};
     std::atomic<double> dispLfoPhase[kNumLfos];
+    std::atomic<int> dispArpStep{-1};
+    // The last notes the pattern generator played, for tests and the editor.
+    struct ArpEvent { int step, note; float velocity; };
+    ArpEvent arpLog[64] = {};
+    std::atomic<uint32_t> arpLogCount{0};
 
     Engine() {
         for (int i = 0; i < kNumParams; ++i) params[i] = paramDef(i).def;
@@ -63,6 +69,7 @@ public:
         for (auto& v : voices) v = Voice();
         for (size_t i = 0; i < voices.size(); ++i) { voices[i].noise.s = 0x1234567u + (uint32_t) i * 7919u; voices[i].seed = 0xABCDu + (uint32_t) i * 104729u; }
         stackSize = 0; smoothInit = false; masterGain = 0; lastMode = -1;
+        heldCount = keysDown = arpNoteCount = 0; arpPos = 0; arpLastStep = kNoStep; arpGateOff = 1e300; arpWasOn = false; arpSeq = 0;
         for (auto& p : gLfoPhase) p = 0;
     }
     static int latencySamples() { return Decimator::kLatencyOut; }
@@ -70,6 +77,8 @@ public:
     void setWavetable(int osc, const Wavetable* wt) { tables[osc] = wt; }
     const Wavetable* wavetable(int osc) const { return tables[osc]; }
     void setTempo(double bpm) { tempo = bpm > 20 ? (float) bpm : 120.0f; }
+    // Call once per host block: when the transport runs the pattern locks to the song position.
+    void setTransport(bool playing, double ppq) { if (playing != hostPlaying) arpLastStep = kNoStep; hostPlaying = playing; if (playing) arpPos = ppq; }
     void pitchBend(float v) { bend = std::clamp(v, -1.0f, 1.0f); }
     void modWheel(float v) { wheel = std::clamp(v, 0.0f, 1.0f); }
     void aftertouch(float v) { pressure = std::clamp(v, 0.0f, 1.0f); }
@@ -77,11 +86,32 @@ public:
         pedal = down;
         if (!down) for (auto& v : voices) if (v.sustained) { v.sustained = false; release(v); }
     }
-    void allNotesOff() { stackSize = 0; for (auto& v : voices) { v.sustained = false; release(v); } }
-    void panic() { stackSize = 0; for (auto& v : voices) { v.active = v.gate = v.sustained = false; for (auto& e : v.env) e.reset(); } }
+    void allNotesOff() { heldCount = keysDown = arpNoteCount = 0; stackSize = 0; for (auto& v : voices) { v.sustained = false; release(v); } }
+    void panic() { heldCount = keysDown = arpNoteCount = 0; stackSize = 0; for (auto& v : voices) { v.active = v.gate = v.sustained = false; for (auto& e : v.env) e.reset(); } }
     int activeVoices() const { int n = 0; for (auto& v : voices) n += v.active; return n; }
 
     void noteOn(int note, float vel) {
+        if (params[pArpOn] > 0.5f) {
+            if (keysDown == 0 && (params[pArpLatch] > 0.5f || heldCount == 0)) { heldCount = 0; arpSeq = 0; if (!hostPlaying) { arpPos = 0; arpLastStep = kNoStep; } }
+            ++keysDown;
+            for (int i = 0; i < heldCount; ++i) if (held[i].note == note) { held[i].velocity = vel; return; }
+            if (heldCount < kHeld) held[heldCount++] = {note, vel};
+            return;
+        }
+        playOn(note, vel);
+    }
+    void noteOff(int note) {
+        if (params[pArpOn] > 0.5f) {
+            keysDown = std::max(0, keysDown - 1);
+            if (params[pArpLatch] > 0.5f) return;
+            for (int i = 0; i < heldCount; ++i) if (held[i].note == note) { for (int j = i; j < heldCount - 1; ++j) held[j] = held[j + 1]; --heldCount; break; }
+            return;
+        }
+        playOff(note);
+    }
+
+private:
+    void playOn(int note, float vel) {
         const int mode = (int) params[pVoiceMode];
         if (mode == 0) {
             Voice* v = nullptr;
@@ -103,7 +133,7 @@ public:
         start(v, note, vel, v.active && (mode == 1 || overlapping));
     }
 
-    void noteOff(int note) {
+    void playOff(int note) {
         const int mode = (int) params[pVoiceMode];
         if (mode == 0) {
             for (auto& v : voices) if (v.active && v.gate && v.note == note) { if (pedal) v.sustained = true; else release(v); }
@@ -120,6 +150,7 @@ public:
         }
     }
 
+public:
     // Renders n samples. MIDI is applied by the caller between calls.
     void process(float* outL, float* outR, int n) {
         const int mode = (int) params[pVoiceMode];
@@ -153,6 +184,94 @@ private:
     struct Slot { int src, dst; float amt; };
     Slot slots[kNumSlots]; int numSlots = 0;
     float busL[kChunkOS], busR[kChunkOS], tmpL[kChunkOS], tmpR[kChunkOS], fmBuf[kNumOscs][kChunkOS];
+    // pattern generator state
+    static constexpr int kHeld = 16;
+    static constexpr long long kNoStep = -(1LL << 62);
+    struct Held { int note; float velocity; };
+    Held held[kHeld] = {};
+    int heldCount = 0, keysDown = 0, arpNotes[kHeld] = {}, arpNoteCount = 0, arpSeq = 0;
+    double arpPos = 0, arpGateOff = 1e300;
+    long long arpLastStep = kNoStep;
+    bool hostPlaying = false, arpWasOn = false;
+
+    void arpRelease() { for (int i = 0; i < arpNoteCount; ++i) playOff(arpNotes[i]); arpNoteCount = 0; }
+
+    // Runs once per control block, before the voices render.
+    void arpAdvance(int m) {
+        const bool on = params[pArpOn] > 0.5f;
+        if (on != arpWasOn) {
+            if (on) { stackSize = 0; for (auto& v : voices) { v.sustained = false; release(v); } }
+            else { arpRelease(); heldCount = keysDown = 0; }
+            arpWasOn = on; arpLastStep = kNoStep; dispArpStep.store(-1, std::memory_order_relaxed);
+        }
+        if (!on) return;
+        const double advance = (double) m * (double) tempo / 60.0 / (double) sr;
+        if (heldCount == 0) {
+            if (arpNoteCount > 0) arpRelease();
+            arpLastStep = kNoStep; arpGateOff = 1e300; dispArpStep.store(-1, std::memory_order_relaxed);
+            arpPos += advance;
+            return;
+        }
+        const double S = (double) arpRateBeats((int) params[pArpRate]);
+        const double swing = (double) params[pArpSwing] * 0.5 * S; // late 16ths, up to 3/8 of a step
+        long long k = (long long) std::floor(arpPos / S);
+        if ((k & 1) && arpPos < (double) k * S + swing) --k;
+        const int len = std::clamp((int) params[pArpLen], 1, kArpSteps);
+        if (k != arpLastStep) {
+            const int step = (int) (((k % len) + len) % len);
+            const int rung = (int) params[stepParam(step, tNote)];
+            const bool accent = params[stepParam(step, tAccent)] > 0.5f, tie = params[stepParam(step, tTie)] > 0.5f;
+            const float gate = params[pArpGate];
+            if (!(tie && arpNoteCount > 0)) {
+                int old[kHeld]; const int oldCount = arpNoteCount;
+                std::copy(arpNotes, arpNotes + oldCount, old);
+                const bool legato = gate >= 0.995f; // full gate overlaps notes, which glides in the legato voice mode
+                if (!legato) arpRelease();
+                arpNoteCount = 0;
+                if (rung > 0 && !tie) arpTrigger(step, rung, accent);
+                if (legato) for (int i = 0; i < oldCount; ++i) { bool keep = false; for (int j = 0; j < arpNoteCount; ++j) keep = keep || arpNotes[j] == old[i]; if (!keep) playOff(old[i]); }
+            }
+            const double start = (double) k * S + ((k & 1) ? swing : 0.0);
+            const int next = (step + 1) % len;
+            const bool nextTies = params[stepParam(next, tTie)] > 0.5f;
+            arpGateOff = (gate >= 0.995f || nextTies) ? 1e300 : start + (double) gate * S;
+            arpLastStep = k;
+            dispArpStep.store(step, std::memory_order_relaxed);
+        }
+        if (arpPos >= arpGateOff) { arpRelease(); arpGateOff = 1e300; }
+        arpPos += advance;
+    }
+
+    void arpTrigger(int step, int rung, bool accent) {
+        const int n = heldCount, mode = (int) params[pArpMode], oct = std::clamp((int) params[pArpOct], 1, 4), total = n * oct;
+        Held sorted[kHeld]; std::copy(held, held + n, sorted);
+        std::sort(sorted, sorted + n, [](const Held& a, const Held& b) { return a.note < b.note; });
+        float base = 0; for (int i = 0; i < n; ++i) base += held[i].velocity; base /= (float) n;
+        const float vel = accent ? std::min(1.0f, base * 1.25f) : base * 0.78f;
+        // rise: the whole figure climbs one chord tone per bar, then starts again
+        const int riseBars = (int) params[pArpRise];
+        const int lift = riseBars > 0 ? (int) (((long long) std::floor(arpPos / 4.0) % riseBars + riseBars) % riseBars) : 0;
+        auto ladder = [&](const Held* src, int r) { return src[r % n].note + 12 * (r / n); };
+        auto play = [&](int note) {
+            note = std::clamp(note, 0, 127);
+            if (arpNoteCount < kHeld) arpNotes[arpNoteCount++] = note;
+            playOn(note, vel);
+            const uint32_t c = arpLogCount.load(std::memory_order_relaxed);
+            arpLog[c & 63u] = {step, note, vel};
+            arpLogCount.store(c + 1, std::memory_order_relaxed);
+        };
+        switch (mode) {
+            case amChord: for (int i = 0; i < n; ++i) play(sorted[i].note); break;
+            case amPattern: play(ladder(sorted, rung - 1 + lift)); break;
+            case amDown: play(ladder(sorted, total - 1 - (arpSeq % total) + lift)); break;
+            case amUpDown: { const int period = std::max(1, 2 * total - 2), p = arpSeq % period; play(ladder(sorted, (p < total ? p : period - p) + lift)); break; }
+            case amPlayed: play(ladder(held, (arpSeq % total) + lift)); break;
+            case amRandom: play(ladder(sorted, (int) (rng.next() % (uint32_t) total) + lift)); break;
+            default: play(ladder(sorted, (arpSeq % total) + lift)); break;
+        }
+        ++arpSeq;
+    }
+
 
     void release(Voice& v) { if (v.active && v.gate) { v.gate = false; for (auto& e : v.env) e.gate(false); } }
 
@@ -185,6 +304,7 @@ private:
     }
 
     void chunk(float* outL, float* outR, int m) {
+        arpAdvance(m);
         const int nOS = m * 2;
         const float dt = (float) m / sr;
         // ---- smoothed base values ----

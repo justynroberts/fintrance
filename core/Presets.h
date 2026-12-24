@@ -2,6 +2,7 @@
 // Master levels come from PresetLevels.inc, written by tools/patch_levels.
 #pragma once
 #include "Params.h"
+#include <string>
 
 namespace fintrance {
 
@@ -14,7 +15,7 @@ struct Patch {
 #define MM(n, s, d, a) {"mm" #n "Src", (float) (s)}, {"mm" #n "Dst", (float) (d)}, {"mm" #n "Amt", (float) (a)}
 #define FX_SPACE(dl, rv) {"chOn", 1}, {"dlOn", 1}, {"dlMix", (float) (dl)}, {"rvOn", 1}, {"rvMix", (float) (rv)}
 
-inline const std::vector<Patch>& factoryPatches() {
+inline const std::vector<Patch>& basePatches() {
     static const std::vector<Patch> p = {
         {"Init", "Init", {}},
         // ---- leads ----
@@ -113,6 +114,53 @@ inline const std::vector<Patch>& factoryPatches() {
     };
     return p;
 }
+
+// Appends a 16-step grid to a patch. One token per step: "." rest, "1".."8" rung, "_" tie, "!" after a rung for an accent.
+inline void addPattern(Patch& patch, const char* spec) {
+    int step = 0;
+    for (const char* c = spec; *c && step < kArpSteps; ++c) {
+        if (*c == ' ') continue;
+        int rung = 0; bool tie = false, accent = false;
+        if (*c == '_') tie = true; else if (*c >= '1' && *c <= '8') rung = *c - '0';
+        if (c[1] == '!') { accent = true; ++c; }
+        patch.values.push_back({paramDef(stepParam(step, tNote)).id.c_str(), (float) rung});
+        patch.values.push_back({paramDef(stepParam(step, tAccent)).id.c_str(), accent ? 1.0f : 0.0f});
+        patch.values.push_back({paramDef(stepParam(step, tTie)).id.c_str(), tie ? 1.0f : 0.0f});
+        ++step;
+    }
+}
+
+inline std::vector<Patch> buildPatches() {
+    std::vector<Patch> all = basePatches();
+    auto add = [&](Patch p, const char* grid) { addPattern(p, grid); all.push_back(std::move(p)); };
+    add({"Roller", "Pattern", {{"arpOn", 1}, {"arpMode", amPattern}, {"arpRate", 3}, {"arpGate", 0.55f}, {"aPos", 0.667f}, {"aUni", 5}, {"aDetune", 0.35f}, {"bOn", 1}, {"bPos", 0.667f}, {"bOct", 1}, {"bUni", 3}, {"bLevel", 0.4f},
+        {"fltCutoff", 420}, {"fltRes", 0.2f}, {"env1A", 0.001f}, {"env1D", 0.35f}, {"env1S", 0.25f}, {"env1R", 0.25f}, {"env2A", 0.001f}, {"env2D", 0.2f}, {"env2S", 0}, FX_SPACE(0.28, 0.3), {"dlDiv", 11}, {"ampLevel", 1.0f},
+        MM(1, msEnv2, mdCutoff, 0.5), MM(2, msVelocity, mdCutoff, 0.18), MM(3, msMacro1, mdCutoff, 0.3), MM(4, msMacro2, mdRvMix, 0.5)}},
+        "1! 3 2 3  1! 4 2 4  1! 3 2 3  2! 5 3 4");
+    add({"Sky Climber", "Pattern", {{"arpOn", 1}, {"arpMode", amPattern}, {"arpRate", 3}, {"arpGate", 0.5f}, {"arpRise", 4}, {"aPos", 0.667f}, {"aUni", 7}, {"aDetune", 0.4f}, {"bOn", 1}, {"bTable", 4}, {"bPos", 0.2f}, {"bOct", 1}, {"bLevel", 0.35f},
+        {"fltCutoff", 900}, {"fltRes", 0.15f}, {"env1A", 0.001f}, {"env1D", 0.3f}, {"env1S", 0.3f}, {"env1R", 0.3f}, {"env2A", 0.001f}, {"env2D", 0.22f}, {"env2S", 0}, FX_SPACE(0.3, 0.35), {"dlDiv", 11}, {"ampLevel", 1.0f},
+        MM(1, msEnv2, mdCutoff, 0.45), MM(2, msVelocity, mdCutoff, 0.2), MM(3, msMacro1, mdCutoff, 0.3), MM(4, msMacro2, mdRvMix, 0.5)}},
+        "1! 2 3 2  1! 3 4 3  2! 3 4 3  2! 4 5 4");
+    add({"Anthem Line", "Pattern", {{"arpOn", 1}, {"arpMode", amPattern}, {"arpRate", 3}, {"arpGate", 0.9f}, {"aPos", 0.667f}, {"aUni", 7}, {"aDetune", 0.45f}, {"aBlend", 0.6f}, {"bOn", 1}, {"bPos", 0.667f}, {"bOct", 1}, {"bUni", 5}, {"bLevel", 0.5f},
+        {"fltCutoff", 7000}, {"env1A", 0.004f}, {"env1S", 0.85f}, {"env1R", 0.3f}, FX_SPACE(0.25, 0.3), {"dlDiv", 11},
+        MM(1, msVelocity, mdCutoff, 0.15), MM(2, msMacro1, mdCutoff, -0.4), MM(3, msMacro2, mdRvMix, 0.5)}},
+        "3! _ .  4 _ .  3 _  5! _ .  4 _ .  3 _");
+    add({"Acid Runner", "Pattern", {{"arpOn", 1}, {"arpMode", amPattern}, {"arpRate", 3}, {"arpGate", 0.7f}, {"aPos", 0.667f}, {"aOct", -1}, {"voiceMode", 2}, {"glide", 0.05f}, {"fltCutoff", 200}, {"fltRes", 0.78f}, {"fltDrive", 0.35f},
+        {"env1A", 0.001f}, {"env1D", 0.3f}, {"env1S", 0.6f}, {"env1R", 0.06f}, {"env2A", 0.001f}, {"env2D", 0.18f}, {"env2S", 0}, {"distOn", 1}, {"distDrive", 0.4f}, {"dlOn", 1}, {"dlMix", 0.15f}, {"dlDiv", 11},
+        MM(1, msEnv2, mdCutoff, 0.4), MM(2, msVelocity, mdCutoff, 0.3), MM(3, msMacro1, mdCutoff, 0.4), MM(4, msMacro2, mdRes, -0.5)}},
+        "1! 1 2 _  1 . 3! 1  1 2! _ 1  . 1 4! 2");
+    add({"Trance Gate", "Pattern", {{"arpOn", 1}, {"arpMode", amChord}, {"arpRate", 3}, {"arpGate", 0.6f}, {"aPos", 0.667f}, {"aUni", 6}, {"aDetune", 0.4f}, {"bOn", 1}, {"bTable", 2}, {"bPos", 0.4f}, {"bUni", 3}, {"bLevel", 0.5f},
+        {"fltCutoff", 5000}, {"env1A", 0.003f}, {"env1S", 1}, {"env1R", 0.12f}, {"lfo1Rate", 0.1f}, {"lfo1Retrig", 0}, FX_SPACE(0.25, 0.35), {"dlDiv", 11},
+        MM(1, msLfo1, mdBPos, 0.3), MM(2, msMacro1, mdCutoff, -0.4), MM(3, msMacro2, mdRvMix, 0.5)}},
+        "1! . 1 1  1! . 1 1  1! . 1 1  1! . 1 .");
+    add({"Offbeat Pump", "Pattern", {{"arpOn", 1}, {"arpMode", amPattern}, {"arpRate", 3}, {"arpGate", 0.8f}, {"aPos", 0.667f}, {"aOct", -1}, {"subOn", 1}, {"subOct", -1}, {"subLevel", 0.75f}, {"voiceMode", 1}, {"fltCutoff", 170}, {"fltRes", 0.18f}, {"fltDrive", 0.2f},
+        {"env1A", 0.001f}, {"env1D", 0.25f}, {"env1S", 0.3f}, {"env1R", 0.06f}, {"env2A", 0.001f}, {"env2D", 0.15f}, {"env2S", 0},
+        MM(1, msEnv2, mdCutoff, 0.4), MM(2, msMacro1, mdCutoff, 0.3), MM(3, msMacro2, mdDrive, 0.6)}},
+        ". . 1! .  . . 1! .  . . 1! .  . . 1! 1");
+    return all;
+}
+
+inline const std::vector<Patch>& factoryPatches() { static const std::vector<Patch> p = buildPatches(); return p; }
 
 #undef MM
 #undef FX_SPACE

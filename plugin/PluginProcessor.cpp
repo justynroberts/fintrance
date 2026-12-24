@@ -73,7 +73,12 @@ void FinTranceProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
     lastBlockMs.store(juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
     for (int i = 0; i < kNumParams; ++i) engine.params[i] = rawParams[(size_t) i]->load(std::memory_order_relaxed);
     for (int o = 0; o < kNumOscs; ++o) engine.setWavetable(o, slots[o].live.load(std::memory_order_acquire));
-    if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) if (auto bpm = pos->getBpm()) engine.setTempo(*bpm);
+    bool playing = false; double ppq = 0;
+    if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) {
+        if (auto bpm = pos->getBpm()) engine.setTempo(*bpm);
+        if (auto q = pos->getPpqPosition()) { playing = pos->getIsPlaying(); ppq = *q; }
+    }
+    engine.setTransport(playing, ppq);
 
     if (buffer.getNumChannels() < 2) { buffer.clear(); return; }
     float* l = buffer.getWritePointer(0); float* r = buffer.getWritePointer(1);

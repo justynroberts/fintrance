@@ -8,7 +8,8 @@ public:
     void resized() override;
     void paint(juce::Graphics&) override;
 
-    static constexpr int kW = 1180, kH = 716, kR1 = 56, kR2 = 352, kR3 = 536;
+    // One fixed panel, scaled as a whole. Four bands: sources, pattern, shaping, routing.
+    static constexpr int kW = 1180, kH = 760, kB1 = 44, kB2 = 252, kB3 = 432, kB4 = 580;
 
 private:
     struct Content : juce::Component {
@@ -27,41 +28,41 @@ private:
     void importTable(int osc);
     void showEnv(int index);
     void showLfo(int index);
+    void newPattern();
 
     template <typename T, typename... Args> T* add(Args&&... args) { auto* c = new T(std::forward<Args>(args)...); owned.add(c); content.addAndMakeVisible(c); return c; }
-    ui::Knob* knob(int param, const juce::String& label, ui::Role role = ui::Role::Text, int dest = 0) { auto* k = add<ui::Knob>(proc, param, label, role, dest); knobs.add(k); return k; }
+    ui::Bar* bar(int param, const juce::String& label, ui::Role role = ui::Role::Text, int dest = 0, int labelW = 66, int valueW = 52) {
+        auto* b = add<ui::Bar>(proc, param, label, role, dest, labelW, valueW); bars.add(b); return b;
+    }
+    void caption(const juce::String& text, juce::Rectangle<int> area, bool heading = false) { captions.push_back({text, area, heading}); }
 
     FinTranceProcessor& proc;
     ui::Look look;
     Content content{*this};
     juce::OwnedArray<juce::Component> owned;
-    juce::Array<ui::Knob*> knobs;
+    juce::Array<ui::Bar*> bars;
     juce::TooltipWindow tooltips{this, 700};
     std::unique_ptr<juce::FileChooser> chooser;
 
-    // header
-    ui::IconButton *patchPrev = nullptr, *patchNext = nullptr, *patchSave = nullptr;
+    ui::IconButton *patchPrev = nullptr, *patchNext = nullptr, *patchSave = nullptr, *generate = nullptr;
     juce::Rectangle<int> patchNameArea;
-    ui::Knob* macro[fintrance::kNumMacros] = {};
-    ui::ScopeView* scope = nullptr;
     ui::Tabs* themeTabs = nullptr;
-    // oscillators
-    struct OscUi { ui::Switch* on; ui::IconButton *prev, *next, *import; ui::Choice* warpMode; ui::WavetableView* view; ui::Knob* k[12]; juce::Rectangle<int> nameArea; juce::String shownName; } osc[fintrance::kNumOscs] = {};
-    // mix column
-    ui::Switch *subOn = nullptr, *noiseOn = nullptr; ui::Choice *subShape = nullptr, *voiceMode = nullptr; ui::Knob *mixK[9] = {};
-    // filter, envelopes, lfos
-    ui::Switch* fltOn = nullptr; ui::Choice* fltType = nullptr; ui::FilterView* fltView = nullptr; ui::Knob* fltK[4] = {};
-    ui::Tabs* envTabs = nullptr; ui::EnvView* envView = nullptr; ui::Knob* envK[fintrance::kNumEnvs][4] = {};
+    ui::ScopeView* scope = nullptr;
+    struct OscUi { ui::Switch* on; ui::IconButton *prev, *next, *import; ui::Choice* warpMode; ui::RibbonView* view; ui::Bar* k[12]; juce::Rectangle<int> nameArea; juce::String shownName; } osc[fintrance::kNumOscs] = {};
+    ui::Switch *subOn = nullptr, *noiseOn = nullptr; ui::Choice *subShape = nullptr, *voiceMode = nullptr;
+    ui::Bar *mixK[8] = {}, *macro[fintrance::kNumMacros] = {}, *master = nullptr;
+    ui::Switch *arpOn = nullptr, *arpLatch = nullptr; ui::Choice *arpMode = nullptr, *arpRate = nullptr, *arpStyle = nullptr; ui::Bar* arpK[5] = {}; ui::StepGrid* grid = nullptr;
+    ui::Switch* fltOn = nullptr; ui::Choice* fltType = nullptr; ui::FilterView* fltView = nullptr; ui::Bar* fltK[4] = {};
+    ui::Tabs* envTabs = nullptr; ui::EnvView* envView = nullptr; ui::Bar* envK[fintrance::kNumEnvs][4] = {};
     ui::Tabs* lfoTabs = nullptr; ui::LfoView* lfoView = nullptr;
-    struct LfoUi { ui::Choice *shape, *div; ui::Knob* rate; ui::Switch *sync, *retrig; } lfo[fintrance::kNumLfos] = {};
-    // matrix and effects
+    struct LfoUi { ui::Choice *shape, *div; ui::Bar* rate; ui::Switch *sync, *retrig; } lfo[fintrance::kNumLfos] = {};
     struct SlotUi { ui::Choice *src, *dst; ui::AmountBar* amt; } slot[fintrance::kNumSlots] = {};
     ui::Switch *distOn = nullptr, *chOn = nullptr, *dlOn = nullptr, *rvOn = nullptr, *dlSync = nullptr, *dlPing = nullptr;
-    ui::Choice* dlDiv = nullptr; ui::Knob* fxK[13] = {}; ui::Knob* dlTime = nullptr;
+    ui::Choice* dlDiv = nullptr; ui::Bar* fxK[11] = {}; ui::Bar* dlTime = nullptr;
 
-    juce::String shownPatch; uint32_t matrixHash = 0;
+    juce::String shownPatch; uint32_t matrixHash = 0, patternSeed = 1; int shownVoices = -1;
     std::vector<juce::Rectangle<int>> rules; // hairlines between sections
-    struct Heading { juce::String text; juce::Rectangle<int> area; }; std::vector<Heading> headings;
+    struct Caption { juce::String text; juce::Rectangle<int> area; bool heading; }; std::vector<Caption> captions;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FinTranceEditor)
 };

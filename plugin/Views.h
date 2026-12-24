@@ -1,13 +1,14 @@
-// Live displays: wavetable loom, filter response over the output spectrum, envelope, LFO, scope.
+// Live displays: wavetable ribbon, pattern grid, filter response over the output spectrum, envelope, LFO, scope.
 #pragma once
 #include "Ui.h"
 
 namespace ui {
 
-// Every frame of the table drawn as a thread, back to front, with the playing frame picked out.
-class WavetableView : public juce::Component {
+// The wavetable as a flat ribbon: position runs left to right, harmonics bottom to top, brightness is level.
+// A marker shows the frame being played and the single cycle at that point is drawn at the right.
+class RibbonView : public juce::Component {
 public:
-    WavetableView(FinTranceProcessor& p, int oscIndex) : proc(p), osc(oscIndex) { setTitle(oscIndex == 0 ? "Osc A wavetable" : "Osc B wavetable"); setMouseCursor(juce::MouseCursor::UpDownResizeCursor); }
+    RibbonView(FinTranceProcessor& p, int oscIndex) : proc(p), osc(oscIndex) { setTitle(oscIndex == 0 ? "Osc A wavetable" : "Osc B wavetable"); setMouseCursor(juce::MouseCursor::LeftRightResizeCursor); }
 
     void tick() {
         const auto* t = proc.displayTable(osc);
@@ -16,8 +17,8 @@ public:
         const int mode = (int) proc.raw(fintrance::oscParam(osc, fintrance::oWarpMode))->load();
         const bool on = proc.raw(fintrance::oscParam(osc, fintrance::oOn))->load() > 0.5f;
         if (t != table || std::abs(pos - shownPos) > 0.0005f || !fintrance::same(warp, shownWarp) || mode != shownMode || on != shownOn) {
-            if (t != table) cache = {};
-            table = t; shownPos = pos; shownWarp = warp; shownMode = mode; shownOn = on; repaint();
+            if (t != table) { table = t; analyse(); cache = {}; }
+            shownPos = pos; shownWarp = warp; shownMode = mode; shownOn = on; repaint();
         }
     }
     void themeChanged() { cache = {}; repaint(); }
@@ -26,75 +27,186 @@ public:
     void paint(juce::Graphics& g) override {
         const auto& lk = Look::of(*this); const auto& pal = lk.pal;
         if (table == nullptr) return;
-        if (cache.isNull()) renderThreads(lk);
+        const juce::Colour dye = lk.role(osc == 0 ? Role::A : Role::B);
+        const auto map = mapArea(), wave = waveArea();
+        if (cache.isNull()) renderMap(pal, dye);
         g.setOpacity(shownOn ? 1.0f : 0.35f);
-        g.drawImage(cache, getLocalBounds().toFloat());
-        // the playing frame
+        g.drawImage(cache, map.toFloat());
+        g.setOpacity(1.0f);
+        // playing frame
+        const float px = (float) map.getX() + shownPos * (float) (map.getWidth() - 1);
+        g.setColour(pal.text.withAlpha(shownOn ? 1.0f : 0.4f));
+        g.fillRect(px - 0.75f, (float) map.getY() - 3.0f, 1.5f, (float) map.getHeight() + 6.0f);
+        g.fillRect(px - 3.0f, (float) map.getY() - 3.0f, 6.0f, 3.0f);
+        g.setFont(lk.font(10.5f, 0)); g.setColour(pal.muted);
         const int F = table->numFrames;
         const float fp = shownPos * (float) (F - 1);
+        const juce::String frameText = juce::String(juce::roundToInt(fp) + 1) + "/" + juce::String(F);
+        const juce::Rectangle<int> tag(map.getX(), map.getBottom() - 13, 8 + 7 * frameText.length(), 13);
+        g.setColour(pal.bg.withAlpha(0.8f)); g.fillRect(tag);
+        g.setColour(pal.text.withAlpha(shownOn ? 0.9f : 0.5f)); g.drawText(frameText, tag, juce::Justification::centred, false);
+        // single cycle at the marker, with bend or sync applied
         const int f0 = F > 1 ? juce::jmin((int) fp, F - 2) : 0;
         const float w = F > 1 ? fp - (float) f0 : 0.0f;
-        const float* a = table->frame(kLevel, f0); const float* b = F > 1 ? table->frame(kLevel, f0 + 1) : a;
+        const float* a = table->frame(3, f0); const float* b = F > 1 ? table->frame(3, f0 + 1) : a;
+        const auto wr = wave.toFloat().reduced(0.0f, 6.0f);
+        g.setColour(pal.line); g.fillRect(wr.getX(), wr.getCentreY() - 0.5f, wr.getWidth(), 1.0f);
         juce::Path line;
-        const Geo geo = geometry(1.0f - shownPos);
-        for (int i = 0; i <= kPoints; ++i) {
-            float ph = (float) i / (float) kPoints;
+        for (int i = 0; i <= 96; ++i) {
+            float ph = (float) i / 96.0f;
             if (shownMode == 1) { const float k = std::exp2(3.0f * shownWarp); ph = ph / (ph + k * (1.0f - ph)); }
             else if (shownMode == 2) { ph *= 1.0f + 7.0f * shownWarp; ph -= std::floor(ph); }
             const int idx = juce::jmin((int) (ph * 2048.0f), 2047);
             const float s = a[idx] + w * (b[idx] - a[idx]);
-            const float x = geo.x0 + geo.w * (float) i / (float) kPoints, y = geo.y - s * geo.amp;
+            const float x = wr.getX() + wr.getWidth() * (float) i / 96.0f, y = wr.getCentreY() - s * wr.getHeight() * 0.5f;
             if (i == 0) line.startNewSubPath(x, y); else line.lineTo(x, y);
         }
-        const juce::Colour c = lk.role(osc == 0 ? Role::A : Role::B);
-        juce::Path fill = line; fill.lineTo(geo.x0 + geo.w, geo.y); fill.lineTo(geo.x0, geo.y); fill.closeSubPath(); // filled about its own zero line
-        g.setColour(c.withAlpha(shownOn ? 0.22f : 0.06f)); g.fillPath(fill);
-        g.setColour(c.withAlpha(shownOn ? 1.0f : 0.4f)); g.strokePath(line, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        // frame read-out, bottom left
-        g.setFont(lk.font(12.0f, 0)); g.setColour(pal.muted);
-        g.drawText("frame " + juce::String(juce::roundToInt(fp) + 1) + " of " + juce::String(F), getWidth() - 148, 4, 140, 14, juce::Justification::centredRight, false);
+        g.setColour(dye.withAlpha(shownOn ? 1.0f : 0.4f)); g.strokePath(line, juce::PathStrokeType(1.5f));
     }
 
-    void mouseDown(const juce::MouseEvent&) override { dragStart = proc.raw(fintrance::oscParam(osc, fintrance::oPos))->load(); proc.param(fintrance::oscParam(osc, fintrance::oPos))->beginChangeGesture(); }
+    void mouseDown(const juce::MouseEvent& e) override { proc.param(fintrance::oscParam(osc, fintrance::oPos))->beginChangeGesture(); mouseDrag(e); }
     void mouseDrag(const juce::MouseEvent& e) override {
-        proc.param(fintrance::oscParam(osc, fintrance::oPos))->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() / (float) juce::jmax(40, getHeight() - 40)));
+        const auto map = mapArea();
+        proc.param(fintrance::oscParam(osc, fintrance::oPos))->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, (float) (e.x - map.getX()) / (float) juce::jmax(1, map.getWidth() - 1)));
     }
     void mouseUp(const juce::MouseEvent&) override { proc.param(fintrance::oscParam(osc, fintrance::oPos))->endChangeGesture(); }
 
 private:
-    static constexpr int kPoints = 180, kLevel = 3; // level 3 keeps 128 harmonics: enough for a drawing, no jaggies
-    struct Geo { float x0, w, y, amp; };
-    Geo geometry(float depth /*0 back, 1 front*/) const {
-        const float W = (float) getWidth(), H = (float) getHeight(), pad = 8.0f, skew = W * 0.17f, amp = H * 0.2f;
-        return {pad + (1.0f - depth) * skew, W - 2.0f * pad - skew, pad + amp + depth * (H - 2.0f * pad - 2.0f * amp), amp};
+    static constexpr int kHarm = 96; // harmonics shown, log-spaced rows
+    juce::Rectangle<int> mapArea() const { return getLocalBounds().withTrimmedRight(96).reduced(0, 3); }
+    juce::Rectangle<int> waveArea() const { return getLocalBounds().removeFromRight(84); }
+    void analyse() { // magnitude of each harmonic in each frame, in dB
+        spectra.clear();
+        if (table == nullptr) return;
+        const int F = table->numFrames, N = fintrance::Wavetable::kFrameSize;
+        spectra.assign((size_t) F * kHarm, -120.0f);
+        std::vector<std::complex<double>> a((size_t) N);
+        for (int f = 0; f < F; ++f) {
+            const float* s = table->frame(0, f);
+            for (int i = 0; i < N; ++i) a[(size_t) i] = s[i];
+            fintrance::fft(a, false);
+            for (int h = 1; h <= kHarm; ++h) spectra[(size_t) f * kHarm + (size_t) (h - 1)] = (float) (20.0 * std::log10(std::abs(a[(size_t) h]) / (N * 0.5) + 1e-9));
+        }
     }
-    void renderThreads(const Look& lk) {
-        const Palette& pal = lk.pal;
-        const float scale = 2.0f;
-        cache = juce::Image(juce::Image::ARGB, juce::jmax(1, (int) ((float) getWidth() * scale)), juce::jmax(1, (int) ((float) getHeight() * scale)), true);
-        juce::Graphics g(cache); g.addTransform(juce::AffineTransform::scale(scale));
-        const int F = table->numFrames, K = juce::jmin(F, 32);
-        const juce::Colour dye = lk.role(osc == 0 ? Role::A : Role::B);
-        for (int i = 0; i < K; ++i) {
-            const float depth = K > 1 ? (float) i / (float) (K - 1) : 1.0f;
-            const int f = K > 1 ? juce::roundToInt((1.0f - depth) * (float) (F - 1)) : 0;
-            const float* s = table->frame(kLevel, f);
-            const Geo geo = geometry(depth);
-            juce::Path line;
-            for (int p = 0; p <= kPoints; ++p) {
-                const float x = geo.x0 + geo.w * (float) p / (float) kPoints, y = geo.y - s[juce::jmin(p * 2048 / kPoints, 2047)] * geo.amp;
-                if (p == 0) line.startNewSubPath(x, y); else line.lineTo(x, y);
+    void renderMap(const Palette& pal, juce::Colour dye) {
+        const auto map = mapArea();
+        const int W = juce::jmax(1, map.getWidth()), H = juce::jmax(1, map.getHeight()), F = table->numFrames;
+        cache = juce::Image(juce::Image::RGB, W, H, true);
+        juce::Image::BitmapData bits(cache, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < H; ++y) {
+            // rows are log-spaced: the bottom row is the fundamental, the top row harmonic 96
+            const float hf = std::pow((float) kHarm, 1.0f - ((float) y + 0.5f) / (float) H);
+            const int h0 = juce::jlimit(0, kHarm - 1, (int) hf - 1), h1 = juce::jmin(kHarm - 1, h0 + 1);
+            const float hw = juce::jlimit(0.0f, 1.0f, hf - (float) (h0 + 1));
+            for (int x = 0; x < W; ++x) {
+                const float fp = (float) x / (float) juce::jmax(1, W - 1) * (float) (F - 1);
+                const int f0 = F > 1 ? juce::jmin((int) fp, F - 2) : 0, f1 = F > 1 ? f0 + 1 : 0;
+                const float fw = fp - (float) f0;
+                auto at = [&](int f, int h) { return spectra[(size_t) f * kHarm + (size_t) h]; };
+                const float d0 = at(f0, h0) + hw * (at(f0, h1) - at(f0, h0)), d1 = at(f1, h0) + hw * (at(f1, h1) - at(f1, h0));
+                const float db = d0 + fw * (d1 - d0);
+                const float lv = std::pow(juce::jlimit(0.0f, 1.0f, (db + 66.0f) / 60.0f), 1.6f);
+                bits.setPixelColour(x, y, pal.surface.interpolatedWith(dye, lv));
             }
-            juce::Path fill = line; fill.lineTo(geo.x0 + geo.w, geo.y + geo.amp + 2.0f); fill.lineTo(geo.x0, geo.y + geo.amp + 2.0f); fill.closeSubPath();
-            g.setColour(pal.bg); g.fillPath(fill); // nearer threads hide the ones behind
-            // far threads sit back in the ground colour, near ones take on the oscillator's dye
-            g.setColour(pal.line.interpolatedWith(pal.muted, 0.2f + depth * 0.5f).interpolatedWith(dye, depth * 0.35f)); g.strokePath(line, juce::PathStrokeType(1.0f));
         }
     }
     FinTranceProcessor& proc; int osc;
     const fintrance::Wavetable* table = nullptr;
+    std::vector<float> spectra;
     juce::Image cache;
-    float shownPos = -1, shownWarp = -1, dragStart = 0; int shownMode = -1; bool shownOn = true;
+    float shownPos = -1, shownWarp = -1; int shownMode = -1; bool shownOn = true;
+};
+
+// The 16-step pattern: eight rungs of the held chord per step, with accent and tie lanes underneath.
+// Click a cell to place a note, click it again for a rest. Arrow keys move and change the focused step.
+class StepGrid : public juce::Component {
+public:
+    explicit StepGrid(FinTranceProcessor& p) : proc(p) { setTitle("Pattern grid"); setWantsKeyboardFocus(true); }
+    void tick() {
+        uint32_t h = 2166136261u;
+        for (int t = 0; t < fintrance::kArpSteps; ++t) for (int k = 0; k < 3; ++k) h = (h ^ (uint32_t) (int) proc.raw(fintrance::stepParam(t, k))->load()) * 16777619u;
+        h = (h ^ (uint32_t) (int) proc.raw(fintrance::pArpLen)->load()) * 16777619u;
+        h = (h ^ (uint32_t) (proc.raw(fintrance::pArpOn)->load() > 0.5f)) * 16777619u;
+        h = (h ^ (uint32_t) (int) proc.raw(fintrance::pArpMode)->load()) * 16777619u;
+        const int step = proc.engine.dispArpStep.load();
+        if (h != hash || step != shownStep) { hash = h; shownStep = step; repaint(); }
+    }
+    void paint(juce::Graphics& g) override {
+        const auto& lk = Look::of(*this); const auto& pal = lk.pal;
+        const bool on = proc.raw(fintrance::pArpOn)->load() > 0.5f;
+        const bool pitched = (int) proc.raw(fintrance::pArpMode)->load() == fintrance::amPattern;
+        const int len = (int) proc.raw(fintrance::pArpLen)->load();
+        const float dim = on ? 1.0f : 0.45f;
+        g.setFont(lk.font(10.5f, 0));
+        for (int r = 0; r < fintrance::kArpRungs; ++r) { g.setColour(pal.muted.withAlpha(dim)); g.drawText(juce::String(fintrance::kArpRungs - r), 0, rowY(r), kGutter - 8, kRow, juce::Justification::centredRight, false); }
+        g.setColour(pal.muted.withAlpha(dim));
+        g.drawText("acc", 0, laneY(0), kGutter - 8, kRow, juce::Justification::centredRight, false);
+        g.drawText("tie", 0, laneY(1), kGutter - 8, kRow, juce::Justification::centredRight, false);
+        int prevRung = 0;
+        for (int t = 0; t < fintrance::kArpSteps; ++t) {
+            const float x = colX(t), w = colW();
+            const int rung = (int) proc.raw(fintrance::stepParam(t, fintrance::tNote))->load();
+            const bool accent = proc.raw(fintrance::stepParam(t, fintrance::tAccent))->load() > 0.5f, tie = proc.raw(fintrance::stepParam(t, fintrance::tTie))->load() > 0.5f;
+            const float a = dim * (t < len ? 1.0f : 0.3f);
+            // the beat's first step sits on a lifted ground; the playing step is lifted further
+            if (t % 4 == 0) { g.setColour(pal.surface); g.fillRect(x, (float) rowY(0), w - 1.0f, (float) (laneY(1) + kRow - rowY(0))); }
+            if (t == shownStep && on) { g.setColour(pal.raised); g.fillRect(x, (float) rowY(0), w - 1.0f, (float) (laneY(1) + kRow - rowY(0))); g.setColour(pal.mod); g.fillRect(x, 2.0f, w - 1.0f, 3.0f); }
+            g.setFont(lk.font(10.5f, t % 4 == 0 ? 2 : 0)); g.setColour((t % 4 == 0 ? pal.text : pal.muted).withAlpha(a));
+            g.drawText(juce::String(t + 1), (int) x, 6, (int) w - 1, 12, juce::Justification::centred, false);
+            for (int r = 0; r < fintrance::kArpRungs; ++r) { g.setColour(pal.line.withAlpha(0.55f * a)); g.fillRect(x + 3.0f, (float) rowY(r) + (float) kRow - 1.0f, w - 7.0f, 1.0f); }
+            const int sounding = tie ? prevRung : rung;
+            if (sounding > 0) {
+                const float y = (float) rowY(fintrance::kArpRungs - sounding);
+                const juce::Colour c = pitched ? pal.mod : pal.text;
+                if (tie) { g.setColour(c.withAlpha(0.45f * a)); g.fillRect(x - 1.0f, y + 4.0f, w, (float) kRow - 9.0f); }
+                else { g.setColour(c.withAlpha((accent ? 1.0f : 0.62f) * a)); g.fillRect(x + 2.0f, y + 2.0f, w - 5.0f, (float) kRow - 5.0f); }
+            }
+            prevRung = sounding;
+            auto lane = [&](int which, bool set) {
+                const juce::Rectangle<float> box(x + w * 0.5f - 4.5f, (float) laneY(which) + (float) kRow * 0.5f - 4.5f, 8.0f, 8.0f);
+                g.setColour((set ? pal.text : pal.line).withAlpha(a));
+                if (set) g.fillRect(box); else g.drawRect(box, 1.0f);
+            };
+            lane(0, accent); lane(1, tie);
+            if (hasKeyboardFocus(false) && t == cursor) { g.setColour(pal.mod); g.drawRect(juce::Rectangle<float>(x, (float) rowY(0), w - 1.0f, (float) (laneY(1) + kRow - rowY(0))), 1.5f); }
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override { paintNote = -1; edit(e, true); }
+    void mouseDrag(const juce::MouseEvent& e) override { edit(e, false); }
+    bool keyPressed(const juce::KeyPress& k) override {
+        const int rung = (int) proc.raw(fintrance::stepParam(cursor, fintrance::tNote))->load();
+        if (k == juce::KeyPress::leftKey) cursor = (cursor + fintrance::kArpSteps - 1) % fintrance::kArpSteps;
+        else if (k == juce::KeyPress::rightKey) cursor = (cursor + 1) % fintrance::kArpSteps;
+        else if (k == juce::KeyPress::upKey) proc.setParam(fintrance::stepParam(cursor, fintrance::tNote), (float) juce::jmin(fintrance::kArpRungs, rung + 1));
+        else if (k == juce::KeyPress::downKey) proc.setParam(fintrance::stepParam(cursor, fintrance::tNote), (float) juce::jmax(0, rung - 1));
+        else if (k.getTextCharacter() == 'a') toggle(cursor, fintrance::tAccent);
+        else if (k.getTextCharacter() == 't') toggle(cursor, fintrance::tTie);
+        else return false;
+        repaint(); return true;
+    }
+    void focusGained(FocusChangeType) override { repaint(); }
+    void focusLost(FocusChangeType) override { repaint(); }
+
+private:
+    static constexpr int kGutter = 34, kTop = 20, kRow = 14;
+    float colW() const { return (float) (getWidth() - kGutter) / (float) fintrance::kArpSteps; }
+    float colX(int t) const { return (float) kGutter + colW() * (float) t; }
+    int rowY(int r) const { return kTop + r * kRow; }
+    int laneY(int which) const { return kTop + fintrance::kArpRungs * kRow + 5 + which * kRow; }
+    void toggle(int step, int which) { proc.setParam(fintrance::stepParam(step, which), proc.raw(fintrance::stepParam(step, which))->load() > 0.5f ? 0.0f : 1.0f); }
+    void edit(const juce::MouseEvent& e, bool first) {
+        if (e.x < kGutter) return;
+        const int t = juce::jlimit(0, fintrance::kArpSteps - 1, (int) ((float) (e.x - kGutter) / colW()));
+        cursor = t;
+        if (e.y >= laneY(0)) { if (first) toggle(t, e.y >= laneY(1) ? fintrance::tTie : fintrance::tAccent); return; }
+        const int r = juce::jlimit(0, fintrance::kArpRungs - 1, (e.y - kTop) / kRow), rung = fintrance::kArpRungs - r;
+        const int cur = (int) proc.raw(fintrance::stepParam(t, fintrance::tNote))->load();
+        if (first) paintNote = cur == rung ? 0 : 1; // first click decides whether this drag writes notes or rests
+        const int want = paintNote == 0 ? (cur == rung ? 0 : cur) : rung;
+        if (want != cur) proc.setParam(fintrance::stepParam(t, fintrance::tNote), (float) want);
+        if (paintNote == 1 && proc.raw(fintrance::stepParam(t, fintrance::tTie))->load() > 0.5f) proc.setParam(fintrance::stepParam(t, fintrance::tTie), 0.0f);
+    }
+    FinTranceProcessor& proc; uint32_t hash = 0; int shownStep = -2, cursor = 0, paintNote = -1;
 };
 
 // Filter response drawn over the live output spectrum. Drag: left-right cutoff, up-down resonance.
@@ -152,7 +264,7 @@ public:
             if (i == 0) curve.startNewSubPath(r.getX(), y); else curve.lineTo(r.getX() + r.getWidth() * (float) i / 160.0f, y);
         }
         g.setColour(pal.text.withAlpha(on ? 1.0f : 0.3f)); g.strokePath(curve, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved));
-        g.setColour(pal.woad.withAlpha(on ? 0.9f : 0.3f)); g.fillRect(xFor(fc) - 0.5f, r.getY(), 1.0f, r.getHeight());
+        g.setColour(pal.mod.withAlpha(on ? 0.9f : 0.3f)); g.fillRect(xFor(fc) - 0.5f, r.getY(), 1.0f, r.getHeight());
     }
     void mouseDown(const juce::MouseEvent& e) override { proc.param(fintrance::pFltCutoff)->beginChangeGesture(); proc.param(fintrance::pFltRes)->beginChangeGesture(); mouseDrag(e); }
     void mouseDrag(const juce::MouseEvent& e) override {
@@ -189,12 +301,12 @@ public:
         p.lineTo(X(wa + wd + hold), Y(s));
         for (int i = 1; i <= 24; ++i) { const float t = (float) i / 24.0f; p.lineTo(X(wa + wd + hold + wr * t), Y(s * std::exp(-4.605f * t))); }
         juce::Path fill = p; fill.lineTo(r.getRight(), r.getBottom()); fill.closeSubPath();
-        g.setColour(pal.woad.withAlpha(0.10f)); g.fillPath(fill);
+        g.setColour(pal.mod.withAlpha(0.10f)); g.fillPath(fill);
         g.setColour(pal.line); g.fillRect(X(wa), r.getY(), 1.0f, r.getHeight()); g.fillRect(X(wa + wd), r.getY(), 1.0f, r.getHeight()); g.fillRect(X(wa + wd + hold), r.getY(), 1.0f, r.getHeight());
         g.setColour(pal.text); g.strokePath(p, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved));
         // live level of the newest voice
         const float lv = shown[4];
-        if (lv > 0.001f) { g.setColour(pal.woad); g.fillRect(r.getX(), Y(lv) - 0.5f, r.getWidth(), 1.0f); g.fillRect(r.getRight() - 3.0f, Y(lv) - 3.0f, 6.0f, 6.0f); }
+        if (lv > 0.001f) { g.setColour(pal.mod); g.fillRect(r.getX(), Y(lv) - 0.5f, r.getWidth(), 1.0f); g.fillRect(r.getRight() - 3.0f, Y(lv) - 3.0f, 6.0f, 6.0f); }
     }
 private:
     FinTranceProcessor& proc; float shown[5] = {-1, -1, -1, -1, -1}; int shownEnv = -1;
@@ -220,7 +332,7 @@ public:
         g.setColour(pal.text); g.strokePath(p, juce::PathStrokeType(2.0f));
         const float fr = (float) (phase - cyc), v = fintrance::lfoShape(shape, phase, 77u + (uint32_t) lfo);
         const float x = r.getX() + r.getWidth() * fr, y = r.getCentreY() - v * r.getHeight() * 0.5f;
-        g.setColour(pal.woad); g.fillRect(x - 0.5f, r.getY(), 1.0f, r.getHeight()); g.fillRect(x - 3.5f, y - 3.5f, 7.0f, 7.0f);
+        g.setColour(pal.mod); g.fillRect(x - 0.5f, r.getY(), 1.0f, r.getHeight()); g.fillRect(x - 3.5f, y - 3.5f, 7.0f, 7.0f);
     }
 private:
     FinTranceProcessor& proc;
@@ -252,7 +364,7 @@ public:
             const float lv = (c == 0 ? proc.meterL : proc.meterR).load(), db = 20.0f * std::log10(lv + 1e-6f), h = juce::jlimit(0.0f, 1.0f, (db + 48.0f) / 48.0f);
             const juce::Rectangle<float> bar(meters.getX() + (float) c * 8.0f, meters.getY(), 6.0f, meters.getHeight());
             g.setColour(pal.line); g.fillRect(bar);
-            g.setColour(lv >= 1.0f ? pal.madder : pal.text); g.fillRect(bar.withTop(bar.getBottom() - bar.getHeight() * h));
+            g.setColour(lv >= 1.0f ? pal.a : pal.text); g.fillRect(bar.withTop(bar.getBottom() - bar.getHeight() * h));
         }
     }
 private:

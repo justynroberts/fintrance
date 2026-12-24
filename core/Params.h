@@ -15,6 +15,8 @@ constexpr int kNumMacros = 4;
 constexpr int kNumSlots = 16;
 constexpr int kMaxUnison = 8;
 constexpr int kMaxVoices = 16;
+constexpr int kArpSteps = 16;
+constexpr int kArpRungs = 8;
 
 // ---- parameter ids -------------------------------------------------------
 enum OscParam { oOn, oTable, oPos, oOct, oSemi, oFine, oUni, oDetune, oBlend, oWidth, oPhaseRand,
@@ -22,6 +24,7 @@ enum OscParam { oOn, oTable, oPos, oOct, oSemi, oFine, oUni, oDetune, oBlend, oW
 enum EnvParam { eA, eD, eS, eR, kEnvParamCount };
 enum LfoParam { lShape, lRate, lSync, lDiv, lRetrig, kLfoParamCount };
 enum SlotParam { sSrc, sDst, sAmt, kSlotParamCount };
+enum StepParam { tNote, tAccent, tTie, kStepParamCount };
 
 enum ParamId : int {
     pOscBase = 0,
@@ -38,13 +41,16 @@ enum ParamId : int {
     pRvOn, pRvSize, pRvDamp, pRvMix,
     pMaster,
     pSlotBase,
-    kNumParams = pSlotBase + kNumSlots * kSlotParamCount
+    pArpOn = pSlotBase + kNumSlots * kSlotParamCount, pArpLatch, pArpMode, pArpRate, pArpStyle, pArpGate, pArpSwing, pArpOct, pArpLen, pArpRise,
+    pStepBase,
+    kNumParams = pStepBase + kArpSteps * kStepParamCount
 };
 
 inline int oscParam(int osc, int which) { return pOscBase + osc * kOscParamCount + which; }
 inline int envParam(int env, int which) { return pEnvBase + env * kEnvParamCount + which; }
 inline int lfoParam(int lfo, int which) { return pLfoBase + lfo * kLfoParamCount + which; }
 inline int slotParam(int slot, int which) { return pSlotBase + slot * kSlotParamCount + which; }
+inline int stepParam(int step, int which) { return pStepBase + step * kStepParamCount + which; }
 
 // ---- modulation sources and destinations --------------------------------
 enum ModSource { msNone, msEnv1, msEnv2, msEnv3, msLfo1, msLfo2, msLfo3, msLfo4, msVelocity, msKeyTrack,
@@ -78,6 +84,11 @@ inline float divisionBeats(int i) {
     static const float b[] = {32, 16, 8, 4, 2, 3, 4.0f / 3, 1, 1.5f, 2.0f / 3, 0.5f, 0.75f, 1.0f / 3, 0.25f, 0.375f, 1.0f / 6, 0.125f};
     return b[std::clamp(i, 0, 16)];
 }
+inline const std::vector<std::string>& arpModeNames() { static const std::vector<std::string> v{"Up", "Down", "Up-down", "Played", "Random", "Chord", "Pattern"}; return v; }
+enum ArpMode { amUp, amDown, amUpDown, amPlayed, amRandom, amChord, amPattern };
+inline const std::vector<std::string>& arpRateNames() { static const std::vector<std::string> v{"1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32"}; return v; }
+inline float arpRateBeats(int i) { static const float b[] = {1.0f, 0.5f, 1.0f / 3, 0.25f, 1.0f / 6, 0.125f}; return b[std::clamp(i, 0, 5)]; }
+inline const std::vector<std::string>& arpStyleNames() { static const std::vector<std::string> v{"Rolling", "Anthem", "Pluck", "Offbeat", "Gated", "Random"}; return v; }
 inline const std::vector<std::string>& tableNames() {
     static const std::vector<std::string> v{"Basic shapes", "PWM", "Harmonic sweep", "Formant", "FM bell", "Sync sweep",
                                             "Organ", "Digital", "Spectral"};
@@ -223,6 +234,24 @@ inline std::vector<ParamDef> build() {
         d[(size_t) slotParam(s, sSrc)] = C(k + "Src", n + "source", modSourceNames(), 0);
         d[(size_t) slotParam(s, sDst)] = C(k + "Dst", n + "destination", modDestNames(), 0);
         d[(size_t) slotParam(s, sAmt)] = F(k + "Amt", n + "amount", -1, 1, 0);
+    }
+    d[pArpOn] = B("arpOn", "Pattern on", false);
+    d[pArpLatch] = B("arpLatch", "Pattern latch", false);
+    d[pArpMode] = C("arpMode", "Pattern mode", arpModeNames(), amPattern);
+    d[pArpRate] = C("arpRate", "Pattern rate", arpRateNames(), 3);
+    d[pArpStyle] = C("arpStyle", "Pattern style", arpStyleNames(), 0);
+    d[pArpGate] = F("arpGate", "Pattern gate", 0.05f, 1, 0.6f, "%");
+    d[pArpSwing] = F("arpSwing", "Pattern swing", 0, 0.75f, 0, "%");
+    d[pArpOct] = I("arpOct", "Pattern octaves", 1, 4, 1, "oct");
+    d[pArpLen] = I("arpLen", "Pattern length", 1, kArpSteps, kArpSteps, "steps");
+    d[pArpRise] = I("arpRise", "Pattern rise", 0, 8, 0, "bars");
+    // default grid: a rolling 16th figure over the held chord, accent on each beat
+    static const int roll[kArpSteps] = {1, 3, 2, 3, 1, 4, 2, 4, 1, 3, 2, 3, 2, 5, 3, 4};
+    for (int t = 0; t < kArpSteps; ++t) {
+        const std::string k = "step" + std::to_string(t + 1), n = "Step " + std::to_string(t + 1) + " ";
+        d[(size_t) stepParam(t, tNote)] = I(k + "Note", n + "note", 0, kArpRungs, roll[t]);
+        d[(size_t) stepParam(t, tAccent)] = B(k + "Accent", n + "accent", t % 4 == 0);
+        d[(size_t) stepParam(t, tTie)] = B(k + "Tie", n + "tie", false);
     }
     return d;
 }

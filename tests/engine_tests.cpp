@@ -2,6 +2,7 @@
 #include "../core/Engine.h"
 #include <cstdio>
 #include <functional>
+#include <memory>
 using namespace fintrance;
 
 static int failures = 0, checks = 0;
@@ -264,8 +265,88 @@ static void testTables() {
     }
 }
 
+static void testPattern() {
+    std::printf("pattern generator and arp\n");
+    auto rig = [](int mode) { auto g = std::make_unique<Rig>(); g->e.setTempo(120); g->e.params[pArpOn] = 1; g->e.params[pArpMode] = (float) mode; g->e.params[pArpRate] = 3; return g; };
+    auto notes = [](Rig& g, int from, int count) { std::vector<int> v; for (int i = from; i < from + count; ++i) v.push_back(g.e.arpLog[i & 63].note); return v; };
+    { // the default grid over a C major triad, 16ths at 120 bpm: one bar is two seconds
+        auto g = rig(amPattern); g->render(0.01); for (int n : {64, 60, 67}) g->e.noteOn(n, 0.8f); g->render(1.99);
+        const std::vector<int> want{60, 67, 64, 67, 60, 72, 64, 72, 60, 67, 64, 67, 64, 76, 67, 72};
+        CHECK(g->e.arpLogCount.load() == 16, "one bar played %u notes", g->e.arpLogCount.load());
+        CHECK(notes(*g, 0, 16) == want, "default grid played the wrong notes");
+        bool stepsOk = true; for (int i = 0; i < 16; ++i) stepsOk = stepsOk && g->e.arpLog[i].step == i;
+        CHECK(stepsOk, "steps out of order");
+        CHECK(g->e.arpLog[0].velocity > g->e.arpLog[1].velocity, "accent is not louder");
+        for (int n : {64, 60, 67}) g->e.noteOff(n);
+        g->render(3.0);
+        CHECK(g->e.activeVoices() == 0, "stuck notes after release: %d", g->e.activeVoices());
+    }
+    { // rests and ties
+        auto g = rig(amPattern); g->e.params[stepParam(1, tNote)] = 0; g->e.params[stepParam(2, tTie)] = 1; g->e.params[stepParam(3, tTie)] = 1;
+        g->e.noteOn(60, 0.8f); g->render(0.5); // four steps: note, rest, tie (nothing to tie to, so silent), tie
+        CHECK(g->e.arpLogCount.load() == 1, "rest and tie steps played %u notes", g->e.arpLogCount.load());
+        auto h = rig(amPattern); h->e.params[stepParam(1, tTie)] = 1; h->e.params[pArpGate] = 0.3f;
+        h->e.noteOn(60, 0.8f); h->render(0.2); // well past the first step's gate, inside the tied step
+        CHECK(h->e.arpLogCount.load() == 1 && h->e.activeVoices() == 1, "tie did not hold the note");
+    }
+    { // classic modes over two octaves
+        auto up = rig(amUp); up->e.params[pArpOct] = 2; for (int n : {60, 64, 67}) up->e.noteOn(n, 0.8f); up->render(0.99);
+        CHECK(notes(*up, 0, 8) == (std::vector<int>{60, 64, 67, 72, 76, 79, 60, 64}), "up mode");
+        auto dn = rig(amDown); for (int n : {60, 64, 67}) dn->e.noteOn(n, 0.8f); dn->render(0.49);
+        CHECK(notes(*dn, 0, 4) == (std::vector<int>{67, 64, 60, 67}), "down mode");
+        auto ud = rig(amUpDown); for (int n : {60, 64, 67}) ud->e.noteOn(n, 0.8f); ud->render(0.74);
+        CHECK(notes(*ud, 0, 6) == (std::vector<int>{60, 64, 67, 64, 60, 64}), "up-down mode");
+        auto pl = rig(amPlayed); for (int n : {67, 60, 64}) pl->e.noteOn(n, 0.8f); pl->render(0.49);
+        CHECK(notes(*pl, 0, 4) == (std::vector<int>{67, 60, 64, 67}), "played-order mode");
+        auto ch = rig(amChord); for (int n : {60, 64, 67}) ch->e.noteOn(n, 0.8f); ch->render(0.12);
+        CHECK(ch->e.arpLogCount.load() == 3 && ch->e.activeVoices() == 3, "chord mode played %u notes", ch->e.arpLogCount.load());
+    }
+    { // latch keeps going after the keys come up; rise lifts the figure each bar
+        auto g = rig(amPattern); g->e.params[pArpLatch] = 1; g->e.noteOn(60, 0.8f); g->e.noteOn(64, 0.8f); g->render(0.1); g->e.noteOff(60); g->e.noteOff(64); g->render(1.0);
+        CHECK(g->e.arpLogCount.load() >= 8, "latch stopped after release");
+        g->e.allNotesOff(); g->render(3.0);
+        CHECK(g->e.activeVoices() == 0, "latch did not stop on all notes off");
+        auto r = rig(amPattern); r->e.params[pArpRise] = 4; for (int n : {60, 64, 67}) r->e.noteOn(n, 0.8f); r->render(2.1);
+        CHECK(r->e.arpLog[0].note == 60 && r->e.arpLog[16].note == 64, "rise: bar 2 starts on %d", r->e.arpLog[16].note);
+    }
+    { // host transport: steps follow song position, and switching the pattern off releases everything
+        auto g = rig(amPattern); g->e.noteOn(60, 0.8f);
+        std::vector<float> l(256), r(256); double ppq = 2.3;
+        for (int b = 0; b < 200; ++b) { g->e.setTransport(true, ppq); g->e.process(l.data(), r.data(), 256); ppq += 256.0 / SR * 2.0; }
+        CHECK(g->e.arpLog[0].step == 9, "first synced step is %d, want 9", g->e.arpLog[0].step);
+        bool consecutive = true; const uint32_t c = g->e.arpLogCount.load();
+        for (uint32_t i = 1; i < c && i < 16; ++i) { const int d = (g->e.arpLog[i].step - g->e.arpLog[i - 1].step + 16) % 16; consecutive = consecutive && d >= 1 && d <= 4; }
+        CHECK(c >= 8 && consecutive, "synced steps skipped or repeated");
+        g->e.params[pArpOn] = 0; g->render(3.0);
+        CHECK(g->e.activeVoices() == 0, "switching the pattern off left notes sounding");
+    }
+    { // generator: repeatable, varied, well formed
+        int distinct = 0, malformed = 0;
+        for (int style = 0; style < 6; ++style) {
+            ArpStep prev[kArpSteps]; generatePattern(style, 1, prev);
+            ArpStep again[kArpSteps]; generatePattern(style, 1, again);
+            bool same = true; for (int i = 0; i < kArpSteps; ++i) same = same && prev[i].rung == again[i].rung && prev[i].accent == again[i].accent && prev[i].tie == again[i].tie;
+            CHECK(same, "style %d is not repeatable", style);
+            for (uint32_t seed = 2; seed < 40; ++seed) {
+                ArpStep p[kArpSteps]; generatePattern(style, seed, p);
+                int count = 0; bool diff = false;
+                for (int i = 0; i < kArpSteps; ++i) {
+                    if (p[i].rung < 0 || p[i].rung > kArpRungs) ++malformed;
+                    if (p[i].tie && (i == 0 || p[i - 1].rung == 0)) ++malformed;
+                    count += p[i].rung > 0 && !p[i].tie; diff = diff || p[i].rung != prev[i].rung || p[i].tie != prev[i].tie;
+                }
+                if (count == 0) ++malformed;
+                distinct += diff; std::copy(p, p + kArpSteps, prev);
+            }
+        }
+        std::printf("  %d of 228 consecutive seeds gave a new grid\n", distinct);
+        CHECK(malformed == 0, "%d malformed generated steps", malformed);
+        CHECK(distinct > 150, "generator repeats itself: %d distinct", distinct);
+    }
+}
+
 int main() {
-    testTables(); testTuning(); testAliasing(); testMipBoundaries(); testFilter(); testEnvelope(); testVoices(); testImport(); testDeterminism(); testMatrix();
+    testPattern(); testTables(); testTuning(); testAliasing(); testMipBoundaries(); testFilter(); testEnvelope(); testVoices(); testImport(); testDeterminism(); testMatrix();
     std::printf("\n%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

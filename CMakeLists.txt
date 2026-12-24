@@ -43,8 +43,8 @@ juce_add_plugin(FinTrance
     AU_MAIN_TYPE kAudioUnitType_MusicDevice)
 
 juce_add_binary_data(FinTranceAssets SOURCES
-    assets/BarlowSemiCondensed-Regular.ttf assets/BarlowSemiCondensed-Medium.ttf assets/BarlowSemiCondensed-SemiBold.ttf
-    assets/chevronleft.svg assets/chevronright.svg assets/chevrondown.svg assets/folderopen.svg assets/devicefloppy.svg)
+    assets/SometypeMono-Regular.ttf assets/SometypeMono-Medium.ttf assets/SometypeMono-Bold.ttf
+    assets/arrowleft.svg assets/arrowright.svg assets/arrowdown.svg assets/folder.svg assets/save.svg assets/shuffle.svg)
 set_target_properties(FinTranceAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_sources(FinTrance PRIVATE plugin/PluginProcessor.cpp plugin/PluginEditor.cpp)

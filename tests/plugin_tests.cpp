@@ -80,11 +80,11 @@ int main() {
 
     std::printf("editor: builds and paints in both themes\n");
     {
-        FinTranceProcessor p; p.setCurrentProgram(21); render(p, 60);
+        FinTranceProcessor p; p.setCurrentProgram(34); render(p, 60);
         for (int theme = 0; theme < 2; ++theme) {
             p.uiTheme.store(theme);
             std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
-            CHECK(ed != nullptr && ed->getWidth() == 1180 && ed->getHeight() == 716, "editor size");
+            CHECK(ed != nullptr && ed->getWidth() == 1180 && ed->getHeight() == 760, "editor size");
             if (ed) {
                 const juce::Image img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.0f);
                 // set FINTRANCE_SHOTS to a folder to keep the screenshots

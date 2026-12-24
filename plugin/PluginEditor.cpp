@@ -26,74 +26,83 @@ FinTranceEditor::~FinTranceEditor() {
 
 void FinTranceEditor::build() {
     // ---- header ----
-    patchPrev = add<ui::IconButton>(BinaryData::chevronleft_svg, BinaryData::chevronleft_svgSize, "Previous patch");
-    patchNext = add<ui::IconButton>(BinaryData::chevronright_svg, BinaryData::chevronright_svgSize, "Next patch");
-    patchSave = add<ui::IconButton>(BinaryData::devicefloppy_svg, BinaryData::devicefloppy_svgSize, "Save patch");
+    patchPrev = add<ui::IconButton>(BinaryData::arrowleft_svg, BinaryData::arrowleft_svgSize, "Previous patch");
+    patchNext = add<ui::IconButton>(BinaryData::arrowright_svg, BinaryData::arrowright_svgSize, "Next patch");
+    patchSave = add<ui::IconButton>(BinaryData::save_svg, BinaryData::save_svgSize, "Save patch");
     patchPrev->onClick = [this] { proc.stepPatch(-1); };
     patchNext->onClick = [this] { proc.stepPatch(1); };
     patchSave->onClick = [this] { savePatchDialog(); };
-    for (int m = 0; m < kNumMacros; ++m) macro[m] = knob(pMacroBase + m, "Macro " + juce::String(m + 1), Role::Mod);
-    scope = add<ui::ScopeView>(proc);
     themeTabs = add<ui::Tabs>(juce::StringArray{"Night", "Day"}, "Theme");
     themeTabs->setCurrent(proc.uiTheme.load(), false);
     themeTabs->onChange = [this](int i) { proc.uiTheme.store(i); look.setNight(i == 0); applyTheme(); };
 
-    // ---- oscillators ----
+    // ---- sources ----
     for (int o = 0; o < kNumOscs; ++o) {
         const Role r = o == 0 ? Role::A : Role::B;
         const int d = o == 0 ? mdAPitch : mdBPitch;
         OscUi& u = osc[o];
         u.on = add<ui::Switch>(proc, oscParam(o, oOn), o == 0 ? "Osc A" : "Osc B", true);
-        u.prev = add<ui::IconButton>(BinaryData::chevronleft_svg, BinaryData::chevronleft_svgSize, "Previous wavetable");
-        u.next = add<ui::IconButton>(BinaryData::chevronright_svg, BinaryData::chevronright_svgSize, "Next wavetable");
-        u.import = add<ui::IconButton>(BinaryData::folderopen_svg, BinaryData::folderopen_svgSize, "Import a Serum-format wavetable");
+        u.prev = add<ui::IconButton>(BinaryData::arrowleft_svg, BinaryData::arrowleft_svgSize, "Previous wavetable");
+        u.next = add<ui::IconButton>(BinaryData::arrowright_svg, BinaryData::arrowright_svgSize, "Next wavetable");
+        u.import = add<ui::IconButton>(BinaryData::folder_svg, BinaryData::folder_svgSize, "Import a Serum-format wavetable");
         u.prev->onClick = [this, o] { proc.stepTable(o, -1); };
         u.next->onClick = [this, o] { proc.stepTable(o, 1); };
         u.import->onClick = [this, o] { importTable(o); };
         u.warpMode = add<ui::Choice>(proc, oscParam(o, oWarpMode));
-        u.view = add<ui::WavetableView>(proc, o);
-        u.k[0] = knob(oscParam(o, oPos), "Position", r, d + 1); u.k[1] = knob(oscParam(o, oWarp), "Warp", r, d + 2);
-        u.k[2] = knob(oscParam(o, oLevel), "Level", r, d + 3);  u.k[3] = knob(oscParam(o, oPan), "Pan", r, d + 4);
-        u.k[4] = knob(oscParam(o, oUni), "Unison", r);          u.k[5] = knob(oscParam(o, oDetune), "Detune", r, d + 5);
-        u.k[6] = knob(oscParam(o, oOct), "Octave", r);          u.k[7] = knob(oscParam(o, oSemi), "Semi", r);
-        u.k[8] = knob(oscParam(o, oFine), "Fine", r);           u.k[9] = knob(oscParam(o, oBlend), "Blend", r, d + 6);
-        u.k[10] = knob(oscParam(o, oWidth), "Width", r);        u.k[11] = knob(oscParam(o, oPhaseRand), "Phase", r);
+        u.view = add<ui::RibbonView>(proc, o);
+        u.k[0] = bar(oscParam(o, oPos), "Position", r, d + 1); u.k[1] = bar(oscParam(o, oWarp), "Warp", r, d + 2);
+        u.k[2] = bar(oscParam(o, oLevel), "Level", r, d + 3);  u.k[3] = bar(oscParam(o, oPan), "Pan", r, d + 4);
+        u.k[4] = bar(oscParam(o, oOct), "Octave", r);          u.k[5] = bar(oscParam(o, oSemi), "Semi", r);
+        u.k[6] = bar(oscParam(o, oFine), "Fine", r);           u.k[7] = bar(oscParam(o, oUni), "Unison", r);
+        u.k[8] = bar(oscParam(o, oDetune), "Detune", r, d + 5); u.k[9] = bar(oscParam(o, oBlend), "Blend", r, d + 6);
+        u.k[10] = bar(oscParam(o, oWidth), "Width", r);        u.k[11] = bar(oscParam(o, oPhaseRand), "Phase", r);
     }
-    // ---- sub, noise, voice ----
     subOn = add<ui::Switch>(proc, pSubOn, "Sub", true); subShape = add<ui::Choice>(proc, pSubShape);
-    mixK[0] = knob(pSubOct, "Octave"); mixK[1] = knob(pSubLevel, "Level", Role::Text, mdSubLevel);
+    mixK[0] = bar(pSubOct, "Octave", Role::Text, 0, 54, 44); mixK[1] = bar(pSubLevel, "Level", Role::Text, mdSubLevel, 54, 44);
     noiseOn = add<ui::Switch>(proc, pNoiseOn, "Noise", true);
-    mixK[2] = knob(pNoiseColor, "Colour"); mixK[3] = knob(pNoiseLevel, "Level", Role::Text, mdNoiseLevel);
+    mixK[2] = bar(pNoiseColor, "Colour", Role::Text, 0, 54, 44); mixK[3] = bar(pNoiseLevel, "Level", Role::Text, mdNoiseLevel, 54, 44);
     voiceMode = add<ui::Choice>(proc, pVoiceMode);
-    mixK[4] = knob(pGlide, "Glide"); mixK[5] = knob(pBendRange, "Bend"); mixK[6] = knob(pAmpLevel, "Amp", Role::Text, mdAmpLevel);
-    mixK[7] = knob(pAmpPan, "Pan", Role::Text, mdAmpPan); mixK[8] = knob(pMaster, "Master");
-    // ---- filter ----
+    mixK[4] = bar(pGlide, "Glide", Role::Text, 0, 54, 50); mixK[5] = bar(pBendRange, "Bend", Role::Text, 0, 54, 50);
+    mixK[6] = bar(pAmpLevel, "Amp", Role::Text, mdAmpLevel, 54, 50); mixK[7] = bar(pAmpPan, "Pan", Role::Text, mdAmpPan, 54, 50);
+    for (int m = 0; m < kNumMacros; ++m) macro[m] = bar(pMacroBase + m, "Macro " + juce::String(m + 1), Role::Mod, 0, 60, 44);
+
+    // ---- pattern ----
+    arpOn = add<ui::Switch>(proc, pArpOn, "Pattern", true); arpLatch = add<ui::Switch>(proc, pArpLatch, "Latch");
+    arpMode = add<ui::Choice>(proc, pArpMode); arpRate = add<ui::Choice>(proc, pArpRate); arpStyle = add<ui::Choice>(proc, pArpStyle);
+    generate = add<ui::IconButton>(BinaryData::shuffle_svg, BinaryData::shuffle_svgSize, "Write a new pattern in this style", "New pattern");
+    generate->onClick = [this] { newPattern(); };
+    arpK[0] = bar(pArpGate, "Gate", Role::Mod, 0, 50, 40);  arpK[1] = bar(pArpSwing, "Swing", Role::Mod, 0, 50, 40);
+    arpK[2] = bar(pArpOct, "Octaves", Role::Mod, 0, 56, 34); arpK[3] = bar(pArpLen, "Length", Role::Mod, 0, 50, 40);
+    arpK[4] = bar(pArpRise, "Rise", Role::Mod, 0, 50, 40);
+    grid = add<ui::StepGrid>(proc);
+    patternSeed = (uint32_t) juce::Time::getMillisecondCounter() | 1u;
+
+    // ---- shaping ----
     fltOn = add<ui::Switch>(proc, pFltOn, "Filter", true); fltType = add<ui::Choice>(proc, pFltType); fltView = add<ui::FilterView>(proc);
-    fltK[0] = knob(pFltCutoff, "Cutoff", Role::Text, mdCutoff); fltK[1] = knob(pFltRes, "Resonance", Role::Text, mdRes);
-    fltK[2] = knob(pFltDrive, "Drive", Role::Text, mdDrive);    fltK[3] = knob(pFltKey, "Key track");
-    // ---- envelopes ----
+    fltK[0] = bar(pFltCutoff, "Cutoff", Role::Text, mdCutoff, 76, 60); fltK[1] = bar(pFltRes, "Resonance", Role::Text, mdRes, 76, 60);
+    fltK[2] = bar(pFltDrive, "Drive", Role::Text, mdDrive, 76, 60);    fltK[3] = bar(pFltKey, "Key track", Role::Text, 0, 76, 60);
     envTabs = add<ui::Tabs>(juce::StringArray{"Env 1", "Env 2", "Env 3"}, "Envelope"); envView = add<ui::EnvView>(proc);
     const char* envNames[4] = {"Attack", "Decay", "Sustain", "Release"};
-    for (int e = 0; e < kNumEnvs; ++e) for (int i = 0; i < 4; ++i) envK[e][i] = knob(envParam(e, i), envNames[i], Role::Mod);
+    for (int e = 0; e < kNumEnvs; ++e) for (int i = 0; i < 4; ++i) envK[e][i] = bar(envParam(e, i), envNames[i], Role::Mod, 0, 60, 56);
     envTabs->onChange = [this](int i) { showEnv(i); };
-    // ---- lfos ----
     lfoTabs = add<ui::Tabs>(juce::StringArray{"LFO 1", "LFO 2", "LFO 3", "LFO 4"}, "LFO"); lfoView = add<ui::LfoView>(proc);
     for (int l = 0; l < kNumLfos; ++l) {
-        lfo[l].shape = add<ui::Choice>(proc, lfoParam(l, lShape)); lfo[l].rate = knob(lfoParam(l, lRate), "Rate", Role::Mod, mdLfo1Rate + l);
+        lfo[l].shape = add<ui::Choice>(proc, lfoParam(l, lShape)); lfo[l].rate = bar(lfoParam(l, lRate), "Rate", Role::Mod, mdLfo1Rate + l, 60, 56);
         lfo[l].sync = add<ui::Switch>(proc, lfoParam(l, lSync), "Sync"); lfo[l].div = add<ui::Choice>(proc, lfoParam(l, lDiv));
         lfo[l].retrig = add<ui::Switch>(proc, lfoParam(l, lRetrig), "Retrigger");
     }
     lfoTabs->onChange = [this](int i) { showLfo(i); };
-    // ---- matrix ----
+    distOn = add<ui::Switch>(proc, pDistOn, "Distortion", true); fxK[0] = bar(pDistDrive, "Drive", Role::Text, mdDistDrive); fxK[1] = bar(pDistMix, "Mix");
+    chOn = add<ui::Switch>(proc, pChOn, "Chorus", true); fxK[2] = bar(pChRate, "Rate"); fxK[3] = bar(pChDepth, "Depth"); fxK[4] = bar(pChMix, "Mix", Role::Text, mdChMix);
+
+    // ---- routing ----
     for (int s = 0; s < kNumSlots; ++s) {
         slot[s].src = add<ui::Choice>(proc, slotParam(s, sSrc)); slot[s].dst = add<ui::Choice>(proc, slotParam(s, sDst)); slot[s].amt = add<ui::AmountBar>(proc, slotParam(s, sAmt));
     }
-    // ---- effects ----
-    distOn = add<ui::Switch>(proc, pDistOn, "Distortion", true); fxK[0] = knob(pDistDrive, "Drive", Role::Text, mdDistDrive); fxK[1] = knob(pDistMix, "Mix");
-    chOn = add<ui::Switch>(proc, pChOn, "Chorus", true); fxK[2] = knob(pChRate, "Rate"); fxK[3] = knob(pChDepth, "Depth"); fxK[4] = knob(pChMix, "Mix", Role::Text, mdChMix);
     dlOn = add<ui::Switch>(proc, pDlOn, "Delay", true); dlSync = add<ui::Switch>(proc, pDlSync, "Sync"); dlPing = add<ui::Switch>(proc, pDlPing, "Ping-pong"); dlDiv = add<ui::Choice>(proc, pDlDiv);
-    dlTime = knob(pDlTime, "Time"); fxK[5] = knob(pDlFeedback, "Feedback", Role::Text, mdDlFeedback); fxK[6] = knob(pDlTone, "Tone"); fxK[7] = knob(pDlMix, "Mix", Role::Text, mdDlMix);
-    rvOn = add<ui::Switch>(proc, pRvOn, "Reverb", true); fxK[8] = knob(pRvSize, "Size"); fxK[9] = knob(pRvDamp, "Damping"); fxK[10] = knob(pRvMix, "Mix", Role::Text, mdRvMix);
+    dlTime = bar(pDlTime, "Time"); fxK[5] = bar(pDlFeedback, "Feedback", Role::Text, mdDlFeedback); fxK[6] = bar(pDlTone, "Tone"); fxK[7] = bar(pDlMix, "Mix", Role::Text, mdDlMix);
+    rvOn = add<ui::Switch>(proc, pRvOn, "Reverb", true); fxK[8] = bar(pRvSize, "Size"); fxK[9] = bar(pRvDamp, "Damping"); fxK[10] = bar(pRvMix, "Mix", Role::Text, mdRvMix);
+    scope = add<ui::ScopeView>(proc); master = bar(pMaster, "Master", Role::Text, 0, 60, 60);
     showEnv(0); showLfo(0);
 }
 
@@ -106,68 +115,96 @@ void FinTranceEditor::showLfo(int index) {
     for (int l = 0; l < kNumLfos; ++l) { const bool v = l == index; lfo[l].shape->setVisible(v); lfo[l].rate->setVisible(v); lfo[l].sync->setVisible(v); lfo[l].div->setVisible(v); lfo[l].retrig->setVisible(v); }
 }
 
+void FinTranceEditor::newPattern() {
+    // each press writes the next grid in the chosen style; Gated wants whole chords, the rest want pitched steps
+    const int style = (int) proc.raw(pArpStyle)->load();
+    ArpStep steps[kArpSteps];
+    generatePattern(style, ++patternSeed, steps);
+    for (int t = 0; t < kArpSteps; ++t) {
+        proc.setParam(stepParam(t, tNote), (float) steps[t].rung);
+        proc.setParam(stepParam(t, tAccent), steps[t].accent ? 1.0f : 0.0f);
+        proc.setParam(stepParam(t, tTie), steps[t].tie ? 1.0f : 0.0f);
+    }
+    proc.setParam(pArpMode, (float) (style == 4 ? amChord : amPattern));
+    if (proc.raw(pArpOn)->load() < 0.5f) proc.setParam(pArpOn, 1.0f);
+}
+
 void FinTranceEditor::layout() {
-    rules.clear(); headings.clear();
-    const int KW = 62, KH = 60, R1 = kR1, R2 = kR2, R3 = kR3;
-    // header: wordmark | patch | macros | scope | theme
-    patchPrev->setBounds(176, 16, 24, 24); patchNext->setBounds(200, 16, 24, 24);
-    patchNameArea = {232, 8, 232, 40}; patchSave->setBounds(468, 16, 24, 24);
-    for (int m = 0; m < kNumMacros; ++m) macro[m]->setBounds(528 + m * 60, 2, 58, 52);
-    scope->setBounds(800, 10, 232, 36);
-    themeTabs->setBounds(1056, 14, 108, 28);
-    rules.push_back({0, R1, kW, 1}); rules.push_back({0, R2, kW, 1}); rules.push_back({0, R3, kW, 1});
-    // oscillators
+    rules.clear(); captions.clear();
+    const int RH = 15, B1 = kB1, B2 = kB2, B3 = kB3, B4 = kB4;
+    auto rows = [&](std::initializer_list<ui::Bar*> list, int x, int y, int w, int pitch = 15) { int i = 0; for (auto* b : list) b->setBounds(x, y + (i++) * pitch, w, RH); };
+    // header: name | patch | theme
+    patchPrev->setBounds(150, 11, 22, 22); patchNext->setBounds(172, 11, 22, 22);
+    patchNameArea = {204, 4, 330, 36}; patchSave->setBounds(538, 11, 22, 22);
+    themeTabs->setBounds(1064, 10, 100, 24);
+    for (int y : {B1, B2, B3, B4}) rules.push_back({0, y, kW, 1});
+
+    // ---- sources ----
     for (int o = 0; o < kNumOscs; ++o) {
-        OscUi& u = osc[o]; const int x = o * 420 + 16, w = 420 - 32;
-        u.on->setBounds(x, R1 + 8, 84, 24);
-        u.prev->setBounds(x + 92, R1 + 8, 24, 24); u.next->setBounds(x + 116, R1 + 8, 24, 24);
-        u.nameArea = {x + 146, R1 + 8, 120, 24}; u.import->setBounds(x + 266, R1 + 8, 24, 24);
-        u.warpMode->setBounds(x + w - 84, R1 + 8, 84, 24);
-        u.view->setBounds(x, R1 + 38, w, 130);
-        for (int i = 0; i < 12; ++i) u.k[i]->setBounds(x + 8 + (i % 6) * KW, R1 + 172 + (i / 6) * KH, KW, KH);
-        rules.push_back({(o + 1) * 420, R1, 1, R2 - R1});
+        OscUi& u = osc[o]; const int x = o * 410 + 16, w = 378;
+        u.on->setBounds(x, B1 + 8, 76, 20);
+        u.prev->setBounds(x + 78, B1 + 8, 22, 20); u.next->setBounds(x + 100, B1 + 8, 22, 20);
+        u.nameArea = {x + 128, B1 + 8, 128, 20}; u.import->setBounds(x + 256, B1 + 8, 22, 20);
+        u.warpMode->setBounds(x + w - 78, B1 + 8, 78, 20);
+        u.view->setBounds(x, B1 + 34, w, 76);
+        rows({u.k[0], u.k[1], u.k[2], u.k[3], u.k[4], u.k[5]}, x, B1 + 114, 181);
+        rows({u.k[6], u.k[7], u.k[8], u.k[9], u.k[10], u.k[11]}, x + 197, B1 + 114, 181);
+        rules.push_back({(o + 1) * 410, B1, 1, B2 - B1});
     }
-    // sub, noise, voice
-    const int mx = 856;
-    subOn->setBounds(mx, R1 + 10, 70, 24); subShape->setBounds(mx + 74, R1 + 10, 84, 24);
-    mixK[0]->setBounds(mx + 184, R1 + 10, KW, KH); mixK[1]->setBounds(mx + 184 + KW, R1 + 10, KW, KH);
-    rules.push_back({840, R1 + 80, 340, 1});
-    noiseOn->setBounds(mx, R1 + 90, 80, 24);
-    mixK[2]->setBounds(mx + 184, R1 + 90, KW, KH); mixK[3]->setBounds(mx + 184 + KW, R1 + 90, KW, KH);
-    rules.push_back({840, R1 + 160, 340, 1});
-    headings.push_back({"Voice", {mx, R1 + 170, 60, 24}}); voiceMode->setBounds(mx + 74, R1 + 170, 84, 24);
-    for (int i = 0; i < 5; ++i) mixK[4 + i]->setBounds(mx - 6 + i * KW, R1 + 212, KW, KH);
-    // filter
-    fltOn->setBounds(16, R2 + 8, 90, 24); fltType->setBounds(420 - 16 - 84, R2 + 8, 84, 24);
-    fltView->setBounds(16, R2 + 38, 240, 134);
-    for (int i = 0; i < 4; ++i) fltK[i]->setBounds(266 + (i % 2) * 70, R2 + 42 + (i / 2) * 66, 70, 62);
-    rules.push_back({420, R2, 1, R3 - R2});
-    // envelopes
-    envTabs->setBounds(436, R2 + 6, 186, 26); envView->setBounds(436, R2 + 38, 348, 78);
-    for (int e = 0; e < kNumEnvs; ++e) for (int i = 0; i < 4; ++i) envK[e][i]->setBounds(452 + i * 80, R2 + 120, 72, KH);
-    rules.push_back({800, R2, 1, R3 - R2});
-    // lfos
-    lfoTabs->setBounds(816, R2 + 6, 248, 26); lfoView->setBounds(816, R2 + 38, 348, 78);
+    const int ex = 836, ew = 156, vx = 1008;
+    subOn->setBounds(ex, B1 + 8, 60, 20); subShape->setBounds(ex + 66, B1 + 8, 90, 20);
+    rows({mixK[0], mixK[1]}, ex, B1 + 34, ew);
+    noiseOn->setBounds(ex, B1 + 74, 80, 20);
+    rows({mixK[2], mixK[3]}, ex, B1 + 100, ew);
+    caption("Voice", {vx, B1 + 8, 60, 20}, true); voiceMode->setBounds(vx + 66, B1 + 8, 90, 20);
+    rows({mixK[4], mixK[5], mixK[6], mixK[7]}, vx, B1 + 34, ew);
+    caption("Macros", {vx, B1 + 104, 80, 20}, true);
+    rows({macro[0], macro[1], macro[2], macro[3]}, vx, B1 + 128, ew);
+
+    // ---- pattern ----
+    arpOn->setBounds(16, B2 + 8, 96, 20); arpLatch->setBounds(200, B2 + 8, 70, 20);
+    caption("Mode", {16, B2 + 36, 56, 20}); arpMode->setBounds(76, B2 + 36, 96, 20);
+    caption("Rate", {186, B2 + 36, 40, 20}); arpRate->setBounds(226, B2 + 36, 74, 20);
+    caption("Style", {16, B2 + 62, 56, 20}); arpStyle->setBounds(76, B2 + 62, 96, 20);
+    generate->setBounds(186, B2 + 61, 114, 22);
+    rows({arpK[0], arpK[2], arpK[4]}, 16, B2 + 98, 134, 20);
+    rows({arpK[1], arpK[3]}, 166, B2 + 98, 134, 20);
+    grid->setBounds(324, B2 + 6, kW - 324 - 16, 170);
+
+    // ---- shaping ----
+    fltOn->setBounds(16, B3 + 8, 80, 20); fltType->setBounds(16 + 298 - 78, B3 + 8, 78, 20);
+    fltView->setBounds(16, B3 + 32, 298, 50);
+    rows({fltK[0], fltK[1], fltK[2], fltK[3]}, 16, B3 + 86, 298);
+    rules.push_back({330, B3, 1, B4 - B3});
+    envTabs->setBounds(346, B3 + 6, 186, 22); envView->setBounds(346, B3 + 32, 248, 50);
+    for (int e = 0; e < kNumEnvs; ++e) rows({envK[e][0], envK[e][1], envK[e][2], envK[e][3]}, 346, B3 + 86, 248);
+    rules.push_back({610, B3, 1, B4 - B3});
+    lfoTabs->setBounds(626, B3 + 6, 248, 22); lfoView->setBounds(626, B3 + 32, 248, 50);
+    caption("Shape", {626, B3 + 86, 56, 20});
     for (int l = 0; l < kNumLfos; ++l) {
-        lfo[l].shape->setBounds(816, R2 + 126, 86, 24); lfo[l].retrig->setBounds(816, R2 + 154, 96, 22);
-        lfo[l].rate->setBounds(916, R2 + 120, 72, KH);
-        lfo[l].sync->setBounds(1004, R2 + 126, 64, 22); lfo[l].div->setBounds(1080, R2 + 126, 84, 24);
+        lfo[l].shape->setBounds(686, B3 + 86, 84, 20); lfo[l].retrig->setBounds(784, B3 + 86, 90, 20);
+        lfo[l].rate->setBounds(626, B3 + 109, 248, RH);
+        lfo[l].sync->setBounds(626, B3 + 126, 56, 20); lfo[l].div->setBounds(686, B3 + 126, 84, 20);
     }
-    // matrix: two columns of eight
-    headings.push_back({"Matrix", {16, R3 + 2, 80, 22}});
+    rules.push_back({890, B3, 1, B4 - B3});
+    distOn->setBounds(906, B3 + 8, 120, 20); rows({fxK[0], fxK[1]}, 906, B3 + 32, 258);
+    chOn->setBounds(906, B3 + 72, 120, 20); rows({fxK[2], fxK[3], fxK[4]}, 906, B3 + 96, 258);
+
+    // ---- routing ----
+    caption("Matrix", {16, B4 + 6, 80, 20}, true);
     for (int s = 0; s < kNumSlots; ++s) {
-        const int cx = 16 + (s / 8) * 304, y = R3 + 25 + (s % 8) * 19;
-        slot[s].src->setBounds(cx + 20, y, 92, 18); slot[s].dst->setBounds(cx + 116, y, 100, 18); slot[s].amt->setBounds(cx + 220, y, 76, 18);
+        const int cx = 16 + (s / 8) * 310, y = B4 + 30 + (s % 8) * 18;
+        slot[s].src->setBounds(cx + 22, y, 86, 17); slot[s].dst->setBounds(cx + 114, y, 92, 17); slot[s].amt->setBounds(cx + 214, y, 84, 17);
     }
-    rules.push_back({628, R3, 1, kH - R3});
-    // effects: four columns
-    const int fx = 628, cw = 138;
-    ui::Switch* heads[4] = {distOn, chOn, dlOn, rvOn};
-    for (int i = 0; i < 4; ++i) { heads[i]->setBounds(fx + 12 + i * cw, R3 + 6, cw - 16, 24); if (i > 0) rules.push_back({fx + i * cw, R3, 1, kH - R3}); }
-    auto col = [&](int c, std::initializer_list<ui::Knob*> ks) { int i = 0; for (auto* k : ks) { k->setBounds(fx + 6 + c * cw + (i % 2) * 64, R3 + 34 + (i / 2) * 60, 62, KH); ++i; } };
-    col(0, {fxK[0], fxK[1]}); col(1, {fxK[2], fxK[3], fxK[4]}); col(2, {dlTime, fxK[5], fxK[6], fxK[7]}); col(3, {fxK[8], fxK[9], fxK[10]});
-    dlDiv->setBounds(fx + 2 * cw + 8, R3 + 50, 58, 24);
-    dlSync->setBounds(fx + 2 * cw + 8, R3 + 156, 54, 20); dlPing->setBounds(fx + 2 * cw + 62, R3 + 156, 76, 20);
+    rules.push_back({640, B4, 1, kH - B4});
+    dlOn->setBounds(656, B4 + 8, 70, 20); dlSync->setBounds(742, B4 + 8, 54, 20); dlPing->setBounds(806, B4 + 8, 88, 20);
+    caption("Time", {656, B4 + 32, 60, 18}); dlDiv->setBounds(722, B4 + 31, 84, 18); dlTime->setBounds(656, B4 + 33, 238, RH);
+    rows({fxK[5], fxK[6], fxK[7]}, 656, B4 + 52, 238);
+    rules.push_back({910, B4, 1, 104});
+    rvOn->setBounds(926, B4 + 8, 90, 20); rows({fxK[8], fxK[9], fxK[10]}, 926, B4 + 34, 238);
+    rules.push_back({640, B4 + 104, kW - 640, 1});
+    caption("Output", {656, B4 + 112, 80, 20}, true); master->setBounds(926, B4 + 115, 238, RH);
+    scope->setBounds(656, B4 + 136, 508, 36);
 }
 
 void FinTranceEditor::applyTheme() {
@@ -186,26 +223,27 @@ void FinTranceEditor::paint(juce::Graphics& g) { g.fillAll(look.pal.bg); }
 void FinTranceEditor::paintContent(juce::Graphics& g) {
     const auto& pal = look.pal;
     g.fillAll(pal.bg);
-    g.setColour(pal.surface); g.fillRect(0, 0, kW, 56);                 // header sits one lightness step up
     g.setColour(pal.line); for (const auto& r : rules) g.fillRect(r);
-    g.setColour(pal.text); g.setFont(look.font(24.0f, 2));
-    g.drawText("FinTrance", 20, 0, 150, 56, juce::Justification::centredLeft, false);
-    // patch name and category
-    const auto& patches = factoryPatches();
+    g.setColour(pal.text); g.setFont(look.font(17.0f, 2));
+    g.drawText("FinTrance", 16, 0, 130, kB1, juce::Justification::centredLeft, false);
+    // patch name, then category and voice count on one line
     juce::String category = "User";
-    for (const auto& p : patches) if (shownPatch == p.name) category = p.category;
-    g.setFont(look.font(16.0f, 2)); g.setColour(pal.text);
-    g.drawText(shownPatch, patchNameArea.withHeight(22).translated(0, 2), juce::Justification::centredLeft, true);
-    g.setFont(look.font(12.5f, 0)); g.setColour(pal.muted);
-    g.drawText(category + "  /  " + juce::String(proc.engine.dispVoices.load()) + " voices", patchNameArea.withTop(patchNameArea.getY() + 22), juce::Justification::centredLeft, false);
+    for (const auto& p : factoryPatches()) if (shownPatch == p.name) category = p.category;
+    g.setFont(look.font(13.5f, 2)); g.setColour(pal.text);
+    const int nameW = juce::jmin(200, (int) std::ceil(juce::GlyphArrangement::getStringWidth(look.font(13.5f, 2), shownPatch)) + 4);
+    g.drawText(shownPatch, patchNameArea.withWidth(nameW), juce::Justification::centredLeft, true);
+    g.setFont(look.font(11.5f, 0)); g.setColour(pal.muted);
+    g.drawText(category + ", " + juce::String(juce::jmax(0, shownVoices)) + (shownVoices == 1 ? " voice" : " voices"), patchNameArea.withTrimmedLeft(nameW + 12), juce::Justification::centredLeft, false);
     for (int o = 0; o < kNumOscs; ++o) {
-        g.setFont(look.font(13.5f, 1)); g.setColour(pal.text);
+        g.setFont(look.font(11.5f, 1)); g.setColour(pal.text);
         g.drawText(osc[o].shownName, osc[o].nameArea, juce::Justification::centredLeft, true);
     }
-    g.setFont(look.font(15.0f, 2)); g.setColour(pal.text);
-    for (const auto& h : headings) g.drawText(h.text, h.area, juce::Justification::centredLeft, false);
-    g.setFont(look.font(12.0f, 0)); g.setColour(pal.muted);
-    for (int s = 0; s < kNumSlots; ++s) g.drawText(juce::String(s + 1), 16 + (s / 8) * 304, kR3 + 25 + (s % 8) * 19, 16, 18, juce::Justification::centredLeft, false);
+    for (const auto& c : captions) {
+        g.setFont(look.font(c.heading ? 12.5f : 11.5f, c.heading ? 2 : 0)); g.setColour(c.heading ? pal.text : pal.muted);
+        g.drawText(c.text, c.area, juce::Justification::centredLeft, false);
+    }
+    g.setFont(look.font(11.0f, 0)); g.setColour(pal.muted);
+    for (int s = 0; s < kNumSlots; ++s) g.drawText(juce::String(s + 1), 16 + (s / 8) * 310, kB4 + 30 + (s % 8) * 18, 18, 17, juce::Justification::centredLeft, false);
 }
 
 void FinTranceEditor::timerCallback() {
@@ -214,16 +252,21 @@ void FinTranceEditor::timerCallback() {
         const juce::String n = proc.tableName(o);
         if (n != osc[o].shownName) { osc[o].shownName = n; content.repaint(osc[o].nameArea); }
     }
-    fltView->tick(); envView->tick(); lfoView->tick(); scope->tick();
-    shownPatch = proc.patchName();
-    content.repaint(patchNameArea);
-    // knobs show the matrix ranges, so redraw them when a routing changes
+    grid->tick(); fltView->tick(); envView->tick(); lfoView->tick(); scope->tick();
+    const juce::String name = proc.patchName(); const int voices = proc.engine.dispVoices.load();
+    if (name != shownPatch || voices != shownVoices) { shownPatch = name; shownVoices = voices; content.repaint(patchNameArea); }
+    // rows show the matrix ranges, so redraw them when a routing changes
     uint32_t h = 2166136261u;
     for (int s = 0; s < kNumSlots; ++s) for (int k = 0; k < 3; ++k) { float v = proc.raw(slotParam(s, k))->load(); uint32_t u; std::memcpy(&u, &v, 4); h = (h ^ u) * 16777619u; }
-    if (h != matrixHash) { matrixHash = h; for (auto* k : knobs) k->repaint(); }
+    if (h != matrixHash) { matrixHash = h; for (auto* b : bars) b->repaint(); }
     for (int l = 0; l < kNumLfos; ++l) { const bool sync = proc.raw(lfoParam(l, lSync))->load() > 0.5f; lfo[l].rate->setEnabled(!sync); lfo[l].div->setEnabled(sync); lfo[l].div->setAlpha(sync ? 1.0f : 0.4f); }
     const bool dsync = proc.raw(pDlSync)->load() > 0.5f;
-    if (dlTime->isVisible() == dsync) { dlTime->setVisible(!dsync); dlDiv->setVisible(dsync); }
+    if (dlTime->isVisible() == dsync) { dlTime->setVisible(!dsync); dlDiv->setVisible(dsync); content.repaint(656, kB4 + 30, 240, 20); }
+    captions.erase(std::remove_if(captions.begin(), captions.end(), [](const Caption& c) { return c.text == "Time"; }), captions.end());
+    if (dsync) caption("Time", {656, kB4 + 31, 60, 18});
+    // the pitched lanes only matter in Pattern mode; octaves only in the classic modes
+    const int mode = (int) proc.raw(pArpMode)->load();
+    arpK[2]->setEnabled(mode != amPattern && mode != amChord);
     if (themeTabs->current() != proc.uiTheme.load()) { themeTabs->setCurrent(proc.uiTheme.load(), false); look.setNight(proc.uiTheme.load() == 0); applyTheme(); }
 }
 
