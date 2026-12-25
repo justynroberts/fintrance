@@ -331,6 +331,8 @@ inline std::vector<uint8_t> encodeWav16(const std::vector<float>& l, const std::
     return o;
 }
 
-static_assert(sizeof(detail::kSampledTables) / sizeof(detail::kSampledTables[0]) == 22, "one entry per sampled name in tableNames()");
+#ifndef TENET_BUILDING_TABLES // the tool that writes Waves.inc has to compile before it is complete
+static_assert(sizeof(detail::kSampledTables) / sizeof(detail::kSampledTables[0]) == 41, "one entry per sampled name in tableNames()");
+#endif
 
 } // namespace tenet

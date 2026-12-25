@@ -4,7 +4,7 @@ A two-oscillator wavetable synth with a built-in pattern generator, made for tra
 
 ![Tenet, night theme](docs/tenet-night.png)
 
-## What is in v0.3
+## What is in v0.4
 
 | Area | What you get |
 |---|---|
@@ -16,9 +16,9 @@ A two-oscillator wavetable synth with a built-in pattern generator, made for tra
 | Modulation | 3 envelopes, 4 LFOs (7 shapes, tempo sync), 4 macros, 16-slot matrix |
 | Voices | 16-voice poly, mono and legato with glide, sustain pedal |
 | Effects | Distortion, chorus, delay (sync, ping-pong), reverb |
-| Wavetables | 31 built-in tables, 9 computed and 22 sampled, plus WAV import (2048 samples per frame) |
-| Pattern | Arp with 7 modes and a 16-step grid: rung of the held chord, accent and tie per step. 50 named patterns, and twelve styles that write new grids on demand |
-| Patches | 137 level-matched factory patches, user patches saved as files |
+| Wavetables | 50 built-in tables, 9 computed and 41 sampled, grouped in the menu as Drawn, Instruments, Digital and Analogue, plus WAV import (2048 samples per frame) |
+| Pattern | Arp with 7 modes and a 16-step grid: rung of the held chord, accent and tie per step. 100 named patterns, and twelve styles that write new grids on demand |
+| Patches | 232 level-matched factory patches, user patches saved as files |
 | UI | Every parameter as a labelled value row, wavetables as ribbon maps, Night and Day themes, resizable from 70% to 200%, and full screen |
 
 ## Build on a Mac

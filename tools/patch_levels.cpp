@@ -2,18 +2,20 @@
 // and with --calibrate writes core/PresetLevels.inc so every patch lands on the same loudness.
 #include "../core/Engine.h"
 #include "../core/Presets.h"
+#include <atomic>
 #include <cstdio>
 #include <fstream>
+#include <thread>
 using namespace tenet;
 
 struct Result { float peak, loud; bool finite; int unknown; };
 
 static Result render(int index, float masterDb, std::vector<float>* outL = nullptr, std::vector<float>* outR = nullptr) {
-    static std::unique_ptr<Wavetable> tabs[64];
+    static const std::vector<std::unique_ptr<Wavetable>> tabs = [] { std::vector<std::unique_ptr<Wavetable>> t; for (int i = 0; i < (int) tableNames().size(); ++i) t.push_back(makeFactoryTable(i)); return t; }();
     Engine e; e.prepare(48000);
     applyPatch(index, e.params);
     e.params[pMaster] = masterDb;
-    for (int o = 0; o < 2; ++o) { const int t = (int) e.params[oscParam(o, oTable)]; if (!tabs[t]) tabs[t] = makeFactoryTable(t); e.setWavetable(o, tabs[t].get()); }
+    for (int o = 0; o < 2; ++o) { const int t = (int) e.params[oscParam(o, oTable)]; e.setWavetable(o, tabs[(size_t) t].get()); }
     e.setTempo(138);
     const bool mono = (int) e.params[pVoiceMode] != 0;
     const std::string cat = factoryPatches()[(size_t) index].category;
@@ -53,16 +55,24 @@ int main(int argc, char** argv) {
     const auto& all = factoryPatches();
     std::vector<float> levels; int bad = 0; float lo = 99, hi = -99;
     std::vector<float> tl, tr;
+    std::vector<float> masters(all.size()); std::vector<Result> results(all.size());
+    std::atomic<int> next{0};
+    auto work = [&] { for (int i; (i = next++) < (int) all.size();) {
+            float master = calibrate ? 0.0f : (i < (int) patchMasterLevels().size() ? patchMasterLevels()[(size_t) i] : paramDef(pMaster).def);
+            Result r = render(i, master);
+            if (calibrate) {
+                // the effects are linear after the bus distortion, so one correction step lands on the target
+                master = std::clamp(target - r.loud, -24.0f, 6.0f);
+                r = render(i, master);
+                if (r.peak > 0.89f) { master -= 20 * std::log10(r.peak / 0.89f); r = render(i, master); }
+                master = std::round(master * 10) / 10;
+            }
+    masters[(size_t) i] = master; results[(size_t) i] = r;
+    } };
+    std::vector<std::thread> pool; for (unsigned t = 0; t < std::clamp(std::thread::hardware_concurrency(), 2u, 8u) - 1; ++t) pool.emplace_back(work);
+    for (auto& t : pool) t.join();
     for (int i = 0; i < (int) all.size(); ++i) {
-        float master = calibrate ? 0.0f : (i < (int) patchMasterLevels().size() ? patchMasterLevels()[(size_t) i] : paramDef(pMaster).def);
-        Result r = render(i, master);
-        if (calibrate) {
-            // the effects are linear after the bus distortion, so one correction step lands on the target
-            master = std::clamp(target - r.loud, -24.0f, 6.0f);
-            r = render(i, master);
-            if (r.peak > 0.89f) { master -= 20 * std::log10(r.peak / 0.89f); r = render(i, master); }
-            master = std::round(master * 10) / 10;
-        }
+        const float master = masters[(size_t) i]; const Result r = results[(size_t) i];
         levels.push_back(master);
         const bool ok = r.finite && r.unknown == 0 && r.loud > -60 && r.peak < 1.0f;
         if (!ok) ++bad;

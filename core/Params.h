@@ -98,8 +98,17 @@ inline const std::vector<std::string>& tableNames() {
                                             // sampled single cycles, core/Waves.inc
                                             "Piano", "Electric piano", "Clavinet", "Drawbars", "Acoustic guitar", "Electric guitar", "Distorted",
                                             "Bass guitar", "Cello", "Violin", "Flute", "Clarinet", "Saxophone", "Voice", "Theremin", "FM synth",
-                                            "Overtones", "Chip", "Arcade", "Granular", "Hand drawn", "Birds"};
+                                            "Overtones", "Chip", "Arcade", "Granular", "Hand drawn", "Birds",
+                                            "Oboe", "Double bass", "Plucked string", "String box", "Bit crushed", "Sine harmonics", "Symmetric", "Raw",
+                                            "Linear", "Snippets", "C604", "Console", "Wide set", "Blended analogue", "Gapped saw", "Bright saw",
+                                            "Soft square", "Soft triangle", "Pulse set"}; // add to the end only: projects refer to tables by number
     return v;
+}
+// The menu a table sits in.
+inline const char* tableGroup(int i) {
+    if (i < kDrawnTables) return "Drawn";
+    if (i <= 23 || (i >= 31 && i <= 34)) return "Instruments";
+    return i >= 44 ? "Analogue" : "Digital";
 }
 inline const std::vector<std::string>& modSourceNames() {
     static const std::vector<std::string> v{"None", "Env 1", "Env 2", "Env 3", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "Velocity", "Key track",

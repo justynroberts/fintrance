@@ -300,10 +300,11 @@ void TenetEditor::showPatternMenu() {
 void TenetEditor::showTableMenu(int o) {
     juce::PopupMenu menu; menu.setLookAndFeel(&look);
     const int now = proc.tableIsUser(o) ? -1 : (int) proc.raw(oscParam(o, oTable))->load();
-    for (int i = 0; i < (int) tableNames().size(); ++i) {
-        if (i == 0) menu.addSectionHeader("Drawn");
-        if (i == kDrawnTables) menu.addSectionHeader("Sampled");
-        menu.addItem(1 + i, tableNames()[(size_t) i], true, i == now);
+    for (const char* grp : {"Drawn", "Instruments", "Digital", "Analogue"}) {
+        juce::PopupMenu sub; bool here = false;
+        for (int i = 0; i < (int) tableNames().size(); ++i)
+            if (juce::String(tableGroup(i)) == grp) { sub.addItem(1 + i, tableNames()[(size_t) i], true, i == now); here = here || i == now; }
+        menu.addSubMenu(grp, sub, true, nullptr, here);
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(content.localAreaToGlobal(osc[o].nameArea)), [this, o](int r) { if (r > 0) proc.selectTable(o, r - 1); });
 }
