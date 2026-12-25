@@ -1,10 +1,10 @@
-# FinTrance
+# Tenet
 
 A two-oscillator wavetable synth with a built-in pattern generator, made for trance leads, plucks, basses and pads. VST3 and AU on macOS. A Fintonlabs project.
 
-![FinTrance, night theme](docs/fintrance-night.png)
+![Tenet, night theme](docs/tenet-night.png)
 
-## What is in v0.2
+## What is in v0.3
 
 | Area | What you get |
 |---|---|
@@ -16,10 +16,10 @@ A two-oscillator wavetable synth with a built-in pattern generator, made for tra
 | Modulation | 3 envelopes, 4 LFOs (7 shapes, tempo sync), 4 macros, 16-slot matrix |
 | Voices | 16-voice poly, mono and legato with glide, sustain pedal |
 | Effects | Distortion, chorus, delay (sync, ping-pong), reverb |
-| Wavetables | 9 built-in tables, plus import of Serum-format WAVs (2048 samples per frame) |
-| Pattern | Arp with 7 modes and a 16-step grid: rung of the held chord, accent and tie per step. Six styles that write new grids on demand |
-| Patches | 39 level-matched factory patches, user patches saved as files |
-| UI | Every parameter as a labelled value row, wavetables as ribbon maps, Night and Day themes, resizable from 70% to 200% |
+| Wavetables | 31 built-in tables, 9 computed and 22 sampled, plus WAV import (2048 samples per frame) |
+| Pattern | Arp with 7 modes and a 16-step grid: rung of the held chord, accent and tie per step. 50 named patterns, and twelve styles that write new grids on demand |
+| Patches | 137 level-matched factory patches, user patches saved as files |
+| UI | Every parameter as a labelled value row, wavetables as ribbon maps, Night and Day themes, resizable from 70% to 200%, and full screen |
 
 ## Build on a Mac
 
@@ -32,10 +32,10 @@ cmake --build build --config Release
 
 The first configure downloads JUCE 8.0.8, so it takes a few minutes. The build copies the plugins to:
 
-- `~/Library/Audio/Plug-Ins/VST3/FinTrance.vst3`
-- `~/Library/Audio/Plug-Ins/Components/FinTrance.component`
+- `~/Library/Audio/Plug-Ins/VST3/Tenet.vst3`
+- `~/Library/Audio/Plug-Ins/Components/Tenet.component`
 
-A standalone app lands in `build/FinTrance_artefacts/Release/Standalone/`. Rescan plugins in your DAW afterwards. If Logic does not list the AU, run `killall -9 AudioComponentRegistrar` and `auval -v aumu Ftrn Fntl`.
+A standalone app lands in `build/Tenet_artefacts/Release/Standalone/`. Rescan plugins in your DAW afterwards. If Logic does not list the AU, run `killall -9 AudioComponentRegistrar` and `auval -v aumu Ftrn Fntl`.
 
 For a universal binary add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` to the first command.
 
@@ -68,7 +68,9 @@ g++ -O3 -std=c++17 -I core tools/bench.cpp -o bench && ./bench
 | `tools/` | CPU benchmark, patch level calibration and audio tour renderer |
 | `assets/` | Typeface and icons, compiled into the binary |
 
-Every parameter is defined once in `core/Params.h`. The JUCE parameter list, the matrix destinations and the factory patches all come from that table. Factory patches live in `core/Presets.h`; after editing one, run `fintrance_patch_levels --calibrate core/PresetLevels.inc` to re-match levels.
+Every parameter is defined once in `core/Params.h`. The JUCE parameter list, the matrix destinations and the factory patches all come from that table. Factory patches live in `core/Presets.h` and `core/MorePresets.h`, patterns in `core/Patterns.h`, and the sampled waves in `core/Waves.inc` (rebuilt by `tools/build_waves.cpp`); after editing one, run `tenet_patch_levels --calibrate core/PresetLevels.inc` to re-match levels.
+
+Tenet was called FinTrance up to v0.2. It keeps the same plugin codes, so projects made with FinTrance open in Tenet.
 
 ## The pattern generator
 
@@ -78,7 +80,9 @@ Switch Pattern on and hold a chord. The grid has 16 steps and eight rungs: rung 
 |---|---|
 | Mode | Pattern plays the grid's rungs. Up, Down, Up-down, Played and Random walk the chord and use the grid for rhythm only. Chord plays every held note on each step |
 | Rate | Step length, from 1/4 to 1/32, with triplets |
-| Style and New pattern | Writes a fresh grid: Rolling, Anthem, Pluck, Offbeat, Gated or Random. Press again for the next one |
+| Style and New pattern | Writes a fresh grid: Rolling, Anthem, Pluck, Offbeat, Gated, Random, Triplet, Psy bass, Stabs, Call, Climb or Euclid. Press again for the next one |
+| Pattern name | Pick a named pattern, or step through them with the arrows. The sound does not change |
+| Keep pattern | On (the default): a new sound plays the pattern you have running. Off: patches bring their own |
 | Gate | Note length. At 100% notes overlap, which glides in the Legato voice mode |
 | Swing | Delays every second step |
 | Octaves | Range for the classic modes |
@@ -91,9 +95,9 @@ Click a cell to place a note and click it again for a rest. With the grid focuse
 
 ## Importing wavetables
 
-Click the folder icon next to an oscillator's table name and pick a WAV. FinTrance reads the Serum convention: mono, 2048 samples per frame, up to 256 frames, at 16, 24 or 32 bit. A file that is not a multiple of 2048 samples is treated as one cycle. Imported tables are stored inside the plugin state and inside saved patches, so projects open on another machine without the original file.
+Click the folder icon next to an oscillator's table name and pick a WAV. Tenet reads mono files with 2048 samples per frame and up to 256 frames, at 16, 24 or 32 bit. A file that is not a multiple of 2048 samples is treated as one cycle. Imported tables are stored inside the plugin state and inside saved patches, so projects open on another machine without the original file.
 
-## Known limits in v0.2
+## Known limits in v0.3
 
 - The macOS build passes `auval` and pluginval, but it has not been played in Ableton Live or Logic yet.
 - Sync and FM warp alias at extreme settings. The whole voice runs at 2x, which helps, but hard sync is not band-limited.
@@ -106,4 +110,5 @@ Click the folder icon next to an oscillator's table name and pick a WAV. FinTran
 
 - JUCE is used under its AGPLv3 or commercial terms. Check which applies before distributing binaries.
 - Sometype Mono is under the SIL Open Font Licence (`assets/OFL-SometypeMono.txt`).
+- The 22 sampled wavetables are built from [Adventure Kid Waveforms](https://github.com/KristofferKarlAxelEkstrand/AKWF-FREE) by Kristoffer Ekstrand, CC0 1.0 (public domain).
 - Icons are from Remix Icon, Apache 2.0 licence.

@@ -1,9 +1,9 @@
 #include "PluginEditor.h"
 
-using namespace fintrance;
+using namespace tenet;
 using ui::Role;
 
-FinTranceEditor::FinTranceEditor(FinTranceProcessor& p) : juce::AudioProcessorEditor(&p), proc(p) {
+TenetEditor::TenetEditor(TenetProcessor& p) : juce::AudioProcessorEditor(&p), proc(p) {
     setLookAndFeel(&look);
     look.setNight(proc.uiTheme.load() == 0);
     addAndMakeVisible(content);
@@ -18,14 +18,23 @@ FinTranceEditor::FinTranceEditor(FinTranceProcessor& p) : juce::AudioProcessorEd
     startTimerHz(30);
 }
 
-FinTranceEditor::~FinTranceEditor() {
+TenetEditor::~TenetEditor() {
     stopTimer();
+    if (full != nullptr) {
+        if (juce::Desktop::getInstance().getKioskModeComponent() == full.get()) juce::Desktop::getInstance().setKioskModeComponent(nullptr);
+        full->removeChildComponent(&content);
+        full->setLookAndFeel(nullptr);
+        full.reset();
+    }
     owned.clear();
     setLookAndFeel(nullptr);
 }
 
-void FinTranceEditor::build() {
+void TenetEditor::build() {
     // ---- header ----
+    brand = add<ui::Brand>(); brand->onClick = [this] { showAbout(); };
+    fullButton = add<ui::IconButton>(BinaryData::fullscreen_svg, BinaryData::fullscreen_svgSize, "Full screen (Esc to leave)");
+    fullButton->onClick = [this] { setFullScreen(!isFullScreen()); };
     patchPrev = add<ui::IconButton>(BinaryData::arrowleft_svg, BinaryData::arrowleft_svgSize, "Previous patch");
     patchNext = add<ui::IconButton>(BinaryData::arrowright_svg, BinaryData::arrowright_svgSize, "Next patch");
     patchSave = add<ui::IconButton>(BinaryData::save_svg, BinaryData::save_svgSize, "Save patch");
@@ -44,7 +53,7 @@ void FinTranceEditor::build() {
         u.on = add<ui::Switch>(proc, oscParam(o, oOn), o == 0 ? "Osc A" : "Osc B", true);
         u.prev = add<ui::IconButton>(BinaryData::arrowleft_svg, BinaryData::arrowleft_svgSize, "Previous wavetable");
         u.next = add<ui::IconButton>(BinaryData::arrowright_svg, BinaryData::arrowright_svgSize, "Next wavetable");
-        u.import = add<ui::IconButton>(BinaryData::folder_svg, BinaryData::folder_svgSize, "Import a Serum-format wavetable");
+        u.import = add<ui::IconButton>(BinaryData::folder_svg, BinaryData::folder_svgSize, "Import a wavetable");
         u.prev->onClick = [this, o] { proc.stepTable(o, -1); };
         u.next->onClick = [this, o] { proc.stepTable(o, 1); };
         u.import->onClick = [this, o] { importTable(o); };
@@ -69,6 +78,13 @@ void FinTranceEditor::build() {
     // ---- pattern ----
     arpOn = add<ui::Switch>(proc, pArpOn, "Pattern", true); arpLatch = add<ui::Switch>(proc, pArpLatch, "Latch");
     arpMode = add<ui::Choice>(proc, pArpMode); arpRate = add<ui::Choice>(proc, pArpRate); arpStyle = add<ui::Choice>(proc, pArpStyle);
+    keepPattern = add<ui::Switch>("Keep pattern", "On: a new sound plays the pattern you have running. Off: patches bring their own pattern.");
+    keepPattern->setToggleState(proc.keepPattern.load(), juce::dontSendNotification);
+    keepPattern->onClick = [this] { proc.keepPattern.store(keepPattern->getToggleState()); };
+    patternPrev = add<ui::IconButton>(BinaryData::arrowleft_svg, BinaryData::arrowleft_svgSize, "Previous pattern");
+    patternNext = add<ui::IconButton>(BinaryData::arrowright_svg, BinaryData::arrowright_svgSize, "Next pattern");
+    patternPrev->onClick = [this] { proc.stepPattern(-1); };
+    patternNext->onClick = [this] { proc.stepPattern(1); };
     generate = add<ui::IconButton>(BinaryData::shuffle_svg, BinaryData::shuffle_svgSize, "Write a new pattern in this style", "New pattern");
     generate->onClick = [this] { newPattern(); };
     arpK[0] = bar(pArpGate, "Gate", Role::Mod, 0, 50, 40);  arpK[1] = bar(pArpSwing, "Swing", Role::Mod, 0, 50, 40);
@@ -106,16 +122,16 @@ void FinTranceEditor::build() {
     showEnv(0); showLfo(0);
 }
 
-void FinTranceEditor::showEnv(int index) {
+void TenetEditor::showEnv(int index) {
     envView->env = index;
     for (int e = 0; e < kNumEnvs; ++e) for (auto* k : envK[e]) k->setVisible(e == index);
 }
-void FinTranceEditor::showLfo(int index) {
+void TenetEditor::showLfo(int index) {
     lfoView->lfo = index;
     for (int l = 0; l < kNumLfos; ++l) { const bool v = l == index; lfo[l].shape->setVisible(v); lfo[l].rate->setVisible(v); lfo[l].sync->setVisible(v); lfo[l].div->setVisible(v); lfo[l].retrig->setVisible(v); }
 }
 
-void FinTranceEditor::newPattern() {
+void TenetEditor::newPattern() {
     // each press writes the next grid in the chosen style; Gated wants whole chords, the rest want pitched steps
     const int style = (int) proc.raw(pArpStyle)->load();
     ArpStep steps[kArpSteps];
@@ -125,15 +141,16 @@ void FinTranceEditor::newPattern() {
         proc.setParam(stepParam(t, tAccent), steps[t].accent ? 1.0f : 0.0f);
         proc.setParam(stepParam(t, tTie), steps[t].tie ? 1.0f : 0.0f);
     }
-    proc.setParam(pArpMode, (float) (style == 4 ? amChord : amPattern));
+    proc.setParam(pArpMode, (float) (arpStyleIsChord(style) ? amChord : amPattern));
     if (proc.raw(pArpOn)->load() < 0.5f) proc.setParam(pArpOn, 1.0f);
 }
 
-void FinTranceEditor::layout() {
+void TenetEditor::layout() {
     rules.clear(); captions.clear();
     const int RH = 15, B1 = kB1, B2 = kB2, B3 = kB3, B4 = kB4;
     auto rows = [&](std::initializer_list<ui::Bar*> list, int x, int y, int w, int pitch = 15) { int i = 0; for (auto* b : list) b->setBounds(x, y + (i++) * pitch, w, RH); };
-    // header: name | patch | theme
+    // header: name | patch | full screen, theme
+    brand->setBounds(16, 4, 126, 36); fullButton->setBounds(1030, 11, 22, 22);
     patchPrev->setBounds(150, 11, 22, 22); patchNext->setBounds(172, 11, 22, 22);
     patchNameArea = {204, 4, 330, 36}; patchSave->setBounds(538, 11, 22, 22);
     themeTabs->setBounds(1064, 10, 100, 24);
@@ -162,13 +179,14 @@ void FinTranceEditor::layout() {
     rows({macro[0], macro[1], macro[2], macro[3]}, vx, B1 + 128, ew);
 
     // ---- pattern ----
-    arpOn->setBounds(16, B2 + 8, 96, 20); arpLatch->setBounds(200, B2 + 8, 70, 20);
-    caption("Mode", {16, B2 + 36, 56, 20}); arpMode->setBounds(76, B2 + 36, 96, 20);
-    caption("Rate", {186, B2 + 36, 40, 20}); arpRate->setBounds(226, B2 + 36, 74, 20);
-    caption("Style", {16, B2 + 62, 56, 20}); arpStyle->setBounds(76, B2 + 62, 96, 20);
-    generate->setBounds(186, B2 + 61, 114, 22);
-    rows({arpK[0], arpK[2], arpK[4]}, 16, B2 + 98, 134, 20);
-    rows({arpK[1], arpK[3]}, 166, B2 + 98, 134, 20);
+    arpOn->setBounds(16, B2 + 8, 90, 20); arpLatch->setBounds(112, B2 + 8, 66, 20); keepPattern->setBounds(192, B2 + 8, 112, 20);
+    patternPrev->setBounds(12, B2 + 34, 22, 20); patternNext->setBounds(34, B2 + 34, 22, 20); patternNameArea = {64, B2 + 34, 240, 20};
+    caption("Mode", {16, B2 + 62, 56, 20}); arpMode->setBounds(76, B2 + 62, 96, 20);
+    caption("Rate", {186, B2 + 62, 40, 20}); arpRate->setBounds(226, B2 + 62, 74, 20);
+    caption("Style", {16, B2 + 88, 56, 20}); arpStyle->setBounds(76, B2 + 88, 96, 20);
+    generate->setBounds(186, B2 + 87, 114, 22);
+    rows({arpK[0], arpK[2], arpK[4]}, 16, B2 + 118, 134, 18);
+    rows({arpK[1], arpK[3]}, 166, B2 + 118, 134, 18);
     grid->setBounds(324, B2 + 6, kW - 324 - 16, 170);
 
     // ---- shaping ----
@@ -207,25 +225,93 @@ void FinTranceEditor::layout() {
     scope->setBounds(656, B4 + 136, 508, 36);
 }
 
-void FinTranceEditor::applyTheme() {
+void TenetEditor::applyTheme() {
     for (int o = 0; o < kNumOscs; ++o) osc[o].view->themeChanged();
     sendLookAndFeelChange();
     repaint(); content.repaint();
 }
 
-void FinTranceEditor::resized() {
+void TenetEditor::fitContent(juce::Rectangle<int> area) {
+    const float s = juce::jmin((float) area.getWidth() / (float) kW, (float) area.getHeight() / (float) kH);
     content.setBounds(0, 0, kW, kH);
-    content.setTransform(juce::AffineTransform::scale((float) getWidth() / (float) kW));
+    content.setTransform(juce::AffineTransform::scale(s).translated(((float) area.getWidth() - s * (float) kW) * 0.5f, ((float) area.getHeight() - s * (float) kH) * 0.5f));
 }
 
-void FinTranceEditor::paint(juce::Graphics& g) { g.fillAll(look.pal.bg); }
+void TenetEditor::resized() { if (!isFullScreen()) fitContent(getLocalBounds()); }
 
-void FinTranceEditor::paintContent(juce::Graphics& g) {
+void TenetEditor::paint(juce::Graphics& g) {
+    g.fillAll(look.pal.bg);
+    if (!isFullScreen()) return;
+    g.setColour(look.pal.muted); g.setFont(look.font(13.5f, 0));
+    g.drawText("Tenet is full screen. Click here to bring it back.", getLocalBounds(), juce::Justification::centred, true);
+}
+
+void TenetEditor::setFullScreen(bool on) {
+    if (on == isFullScreen()) return;
+    auto& desktop = juce::Desktop::getInstance();
+    if (on) {
+        const auto* display = desktop.getDisplays().getDisplayForRect(getScreenBounds());
+        if (display == nullptr) return;
+        if (full == nullptr) full = std::make_unique<FullScreen>(*this);
+        full->setLookAndFeel(&look);
+        full->setBounds(display->totalArea);
+        full->addAndMakeVisible(content);
+        full->addToDesktop(0);
+        full->setVisible(true);
+        desktop.setKioskModeComponent(full.get(), false); // hides the menu bar and Dock while it is up
+        full->resized();
+        full->toFront(true);
+        full->grabKeyboardFocus();
+    } else {
+        if (desktop.getKioskModeComponent() == full.get()) desktop.setKioskModeComponent(nullptr);
+        addAndMakeVisible(content);
+        full->setVisible(false);
+        full->removeFromDesktop(); // kept, not deleted: this can be called from one of its own key or button handlers
+        fitContent(getLocalBounds());
+    }
+    repaint();
+}
+
+void TenetEditor::showAbout() {
+    juce::PopupMenu menu; menu.setLookAndFeel(&look);
+    menu.addSectionHeader("Tenet " + juce::String(JucePlugin_VersionString));
+    menu.addItem(1, "Made by FintonLabs");
+    menu.addItem(2, "Source code");
+    menu.addItem(3, "Sampled wavetables: Adventure Kid Waveforms, CC0");
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(brand), [](int r) {
+        if (r == 1) juce::URL("https://fintonlabs.com").launchInDefaultBrowser();
+        if (r == 2) juce::URL("https://github.com/justynroberts/tenet").launchInDefaultBrowser();
+        if (r == 3) juce::URL("https://github.com/KristofferKarlAxelEkstrand/AKWF-FREE").launchInDefaultBrowser();
+    });
+}
+
+void TenetEditor::showPatternMenu() {
+    juce::PopupMenu menu; menu.setLookAndFeel(&look);
+    const auto& all = namedPatterns(); const int now = proc.patternIndex();
+    juce::StringArray groups; for (const auto& p : all) groups.addIfNotAlreadyThere(p.group);
+    for (const auto& grp : groups) {
+        juce::PopupMenu sub;
+        for (int i = 0; i < (int) all.size(); ++i) if (grp == all[(size_t) i].group) sub.addItem(1 + i, all[(size_t) i].name, true, i == now);
+        menu.addSubMenu(grp, sub);
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(content.localAreaToGlobal(patternNameArea)), [this](int r) { if (r > 0) proc.loadPattern(r - 1); });
+}
+
+void TenetEditor::showTableMenu(int o) {
+    juce::PopupMenu menu; menu.setLookAndFeel(&look);
+    const int now = proc.tableIsUser(o) ? -1 : (int) proc.raw(oscParam(o, oTable))->load();
+    for (int i = 0; i < (int) tableNames().size(); ++i) {
+        if (i == 0) menu.addSectionHeader("Drawn");
+        if (i == kDrawnTables) menu.addSectionHeader("Sampled");
+        menu.addItem(1 + i, tableNames()[(size_t) i], true, i == now);
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(content.localAreaToGlobal(osc[o].nameArea)), [this, o](int r) { if (r > 0) proc.selectTable(o, r - 1); });
+}
+
+void TenetEditor::paintContent(juce::Graphics& g) {
     const auto& pal = look.pal;
     g.fillAll(pal.bg);
     g.setColour(pal.line); for (const auto& r : rules) g.fillRect(r);
-    g.setColour(pal.text); g.setFont(look.font(17.0f, 2));
-    g.drawText("FinTrance", 16, 0, 130, kB1, juce::Justification::centredLeft, false);
     // patch name, then category and voice count on one line
     juce::String category = "User";
     for (const auto& p : factoryPatches()) if (shownPatch == p.name) category = p.category;
@@ -238,6 +324,8 @@ void FinTranceEditor::paintContent(juce::Graphics& g) {
         g.setFont(look.font(11.5f, 1)); g.setColour(pal.text);
         g.drawText(osc[o].shownName, osc[o].nameArea, juce::Justification::centredLeft, true);
     }
+    g.setFont(look.font(12.5f, 1)); g.setColour(proc.raw(pArpOn)->load() > 0.5f ? pal.text : pal.muted);
+    g.drawText(shownPattern, patternNameArea, juce::Justification::centredLeft, true);
     for (const auto& c : captions) {
         g.setFont(look.font(c.heading ? 12.5f : 11.5f, c.heading ? 2 : 0)); g.setColour(c.heading ? pal.text : pal.muted);
         g.drawText(c.text, c.area, juce::Justification::centredLeft, false);
@@ -246,7 +334,7 @@ void FinTranceEditor::paintContent(juce::Graphics& g) {
     for (int s = 0; s < kNumSlots; ++s) g.drawText(juce::String(s + 1), 16 + (s / 8) * 310, kB4 + 30 + (s % 8) * 18, 18, 17, juce::Justification::centredLeft, false);
 }
 
-void FinTranceEditor::timerCallback() {
+void TenetEditor::timerCallback() {
     for (int o = 0; o < kNumOscs; ++o) {
         osc[o].view->tick();
         const juce::String n = proc.tableName(o);
@@ -255,6 +343,9 @@ void FinTranceEditor::timerCallback() {
     grid->tick(); fltView->tick(); envView->tick(); lfoView->tick(); scope->tick();
     const juce::String name = proc.patchName(); const int voices = proc.engine.dispVoices.load();
     if (name != shownPatch || voices != shownVoices) { shownPatch = name; shownVoices = voices; content.repaint(patchNameArea); }
+    const juce::String pat = proc.patternName() + (proc.raw(pArpOn)->load() > 0.5f ? "" : ", off");
+    if (pat != shownPattern) { shownPattern = pat; content.repaint(patternNameArea); }
+    if (keepPattern->getToggleState() != proc.keepPattern.load()) keepPattern->setToggleState(proc.keepPattern.load(), juce::dontSendNotification);
     // rows show the matrix ranges, so redraw them when a routing changes
     uint32_t h = 2166136261u;
     for (int s = 0; s < kNumSlots; ++s) for (int k = 0; k < 3; ++k) { float v = proc.raw(slotParam(s, k))->load(); uint32_t u; std::memcpy(&u, &v, 4); h = (h ^ u) * 16777619u; }
@@ -270,7 +361,7 @@ void FinTranceEditor::timerCallback() {
     if (themeTabs->current() != proc.uiTheme.load()) { themeTabs->setCurrent(proc.uiTheme.load(), false); look.setNight(proc.uiTheme.load() == 0); applyTheme(); }
 }
 
-void FinTranceEditor::showPatchMenu() {
+void TenetEditor::showPatchMenu() {
     juce::PopupMenu menu;
     const auto& patches = factoryPatches();
     juce::StringArray cats;
@@ -290,17 +381,17 @@ void FinTranceEditor::showPatchMenu() {
         if (r >= 1 && r < 1000) proc.setCurrentProgram(r - 1);
         else if (r >= 1000 && r < 5000) proc.loadUserPatch(user[r - 1000]);
         else if (r == 5000) savePatchDialog();
-        else if (r == 5001) { auto d = FinTranceProcessor::userPatchFolder(); d.createDirectory(); d.revealToUser(); }
+        else if (r == 5001) { auto d = TenetProcessor::userPatchFolder(); d.createDirectory(); d.revealToUser(); }
     });
 }
 
-void FinTranceEditor::savePatchDialog() {
-    auto* w = new juce::AlertWindow("Save patch", "Name this patch. It is saved to your FinTrance patch folder.", juce::MessageBoxIconType::NoIcon, this);
+void TenetEditor::savePatchDialog() {
+    auto* w = new juce::AlertWindow("Save patch", "Name this patch. It is saved to your Tenet patch folder.", juce::MessageBoxIconType::NoIcon, this);
     w->setLookAndFeel(&look);
     w->addTextEditor("name", proc.patchName(), "Patch name");
     w->addButton("Save patch", 1, juce::KeyPress(juce::KeyPress::returnKey));
     w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    juce::Component::SafePointer<FinTranceEditor> safe(this);
+    juce::Component::SafePointer<TenetEditor> safe(this);
     w->enterModalState(true, juce::ModalCallbackFunction::create([safe, w](int result) {
         if (result == 1 && safe != nullptr) {
             const juce::String err = safe->proc.saveUserPatch(w->getTextEditorContents("name"));
@@ -309,13 +400,13 @@ void FinTranceEditor::savePatchDialog() {
     }), true);
 }
 
-void FinTranceEditor::importTable(int o) {
-    chooser = std::make_unique<juce::FileChooser>("Import a Serum-format wavetable (WAV, 2048 samples per frame)", juce::File(), "*.wav");
-    juce::Component::SafePointer<FinTranceEditor> safe(this);
+void TenetEditor::importTable(int o) {
+    chooser = std::make_unique<juce::FileChooser>("Import a wavetable (WAV, 2048 samples per frame)", juce::File(), "*.wav");
+    juce::Component::SafePointer<TenetEditor> safe(this);
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, o](const juce::FileChooser& fc) {
         const juce::File f = fc.getResult();
         if (safe == nullptr || !f.existsAsFile()) return;
         const juce::String err = safe->proc.importWavetable(o, f);
-        if (err.isNotEmpty()) juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "The wavetable was not imported", err + ". FinTrance reads mono WAV files at 16, 24 or 32 bit.");
+        if (err.isNotEmpty()) juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "The wavetable was not imported", err + ". Tenet reads mono WAV files at 16, 24 or 32 bit.");
     });
 }

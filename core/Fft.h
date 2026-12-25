@@ -4,7 +4,7 @@
 #include <complex>
 #include <vector>
 
-namespace fintrance {
+namespace tenet {
 
 inline void fft(std::vector<std::complex<double>>& a, bool inverse) {
     const size_t n = a.size();
@@ -31,4 +31,4 @@ inline void fft(std::vector<std::complex<double>>& a, bool inverse) {
     if (inverse) for (auto& x : a) x /= (double) n;
 }
 
-} // namespace fintrance
+} // namespace tenet

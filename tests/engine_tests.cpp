@@ -3,13 +3,13 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
-using namespace fintrance;
+using namespace tenet;
 
 static int failures = 0, checks = 0;
 #define CHECK(cond, ...) do { ++checks; if (!(cond)) { ++failures; std::printf("  FAIL: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 static const double SR = 48000.0;
-static std::unique_ptr<Wavetable> gTables[9];
+static std::unique_ptr<Wavetable> gTables[64];
 static const Wavetable* table(int i) { if (!gTables[i]) gTables[i] = makeFactoryTable(i); return gTables[i].get(); }
 
 struct Rig {
@@ -216,7 +216,7 @@ static std::vector<uint8_t> makeWav(const std::vector<float>& x, int bits, bool 
 }
 
 static void testImport() {
-    std::printf("import: Serum-format WAVs\n");
+    std::printf("import: WAV wavetables\n");
     const int frames = 5, N = 2048;
     std::vector<float> src((size_t) frames * N);
     for (int f = 0; f < frames; ++f) for (int i = 0; i < N; ++i) { const double x = 2 * 3.14159265358979 * i / N; src[(size_t) f * N + (size_t) i] = (float) (0.6 * std::sin(x) + 0.3 * std::sin((f + 2) * x)); }
@@ -322,7 +322,7 @@ static void testPattern() {
     }
     { // generator: repeatable, varied, well formed
         int distinct = 0, malformed = 0;
-        for (int style = 0; style < 6; ++style) {
+        for (int style = 0; style < (int) arpStyleNames().size(); ++style) {
             ArpStep prev[kArpSteps]; generatePattern(style, 1, prev);
             ArpStep again[kArpSteps]; generatePattern(style, 1, again);
             bool same = true; for (int i = 0; i < kArpSteps; ++i) same = same && prev[i].rung == again[i].rung && prev[i].accent == again[i].accent && prev[i].tie == again[i].tie;
@@ -339,9 +339,9 @@ static void testPattern() {
                 distinct += diff; std::copy(p, p + kArpSteps, prev);
             }
         }
-        std::printf("  %d of 228 consecutive seeds gave a new grid\n", distinct);
+        std::printf("  %d of 456 consecutive seeds gave a new grid\n", distinct);
         CHECK(malformed == 0, "%d malformed generated steps", malformed);
-        CHECK(distinct > 150, "generator repeats itself: %d distinct", distinct);
+        CHECK(distinct > 300, "generator repeats itself: %d distinct", distinct);
     }
 }
 

@@ -1,4 +1,4 @@
-// The FinTrance synth engine: voices, modulation matrix, oversampled bus, effects.
+// The Tenet synth engine: voices, modulation matrix, oversampled bus, effects.
 // No JUCE, no allocation after prepare(), safe to call from an audio thread.
 #pragma once
 #include "Arp.h"
@@ -9,7 +9,7 @@
 #include <array>
 #include <atomic>
 
-namespace fintrance {
+namespace tenet {
 
 constexpr int kChunk = 16;            // control block, in host samples
 constexpr int kChunkOS = kChunk * 2;  // the same block at the oversampled rate
@@ -585,4 +585,4 @@ private:
     }
 };
 
-} // namespace fintrance
+} // namespace tenet

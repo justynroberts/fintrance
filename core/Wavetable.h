@@ -1,4 +1,4 @@
-// Wavetables: band-limited mipmaps, factory table generators, Serum-format WAV import.
+// Wavetables: band-limited mipmaps, factory table generators, WAV import.
 #pragma once
 #include "Fft.h"
 #include "Params.h"
@@ -8,7 +8,7 @@
 #include <memory>
 #include <random>
 
-namespace fintrance {
+namespace tenet {
 
 struct Wavetable {
     static constexpr int kFrameSize = 2048;
@@ -89,6 +89,11 @@ inline void additive(const std::vector<double>& amp, const std::vector<double>& 
     fft(s, true);
     for (int i = 0; i < N; ++i) out[i] = (float) s[(size_t) i].real();
 }
+// Sampled single cycles from Adventure Kid Waveforms (CC0), dark to bright. Written by tools/build_waves.cpp.
+struct SampledTable { int frames; int16_t data[12 * 512]; };
+inline constexpr SampledTable kSampledTables[] = {
+#include "Waves.inc"
+};
 inline double lerp(double a, double b, double t) { return a + (b - a) * t; }
 } // namespace detail
 
@@ -98,6 +103,20 @@ inline std::unique_ptr<Wavetable> makeFactoryTable(int index) {
     index = std::clamp(index, 0, (int) tableNames().size() - 1);
     int F = 64;
     std::vector<float> fr;
+    if (index >= kDrawnTables) { // 512 stored points per cycle, brought up to 2048 without adding harmonics
+        const auto& t = detail::kSampledTables[index - kDrawnTables];
+        fr.assign((size_t) t.frames * N, 0.0f);
+        std::vector<std::complex<double>> small(512), big((size_t) N);
+        for (int f = 0; f < t.frames; ++f) {
+            for (int i = 0; i < 512; ++i) small[(size_t) i] = t.data[f * 512 + i] / 32768.0;
+            fft(small, false);
+            std::fill(big.begin(), big.end(), 0.0);
+            for (int k = 1; k < 256; ++k) { big[(size_t) k] = small[(size_t) k]; big[(size_t) (N - k)] = small[(size_t) (512 - k)]; }
+            fft(big, true);
+            for (int i = 0; i < N; ++i) fr[(size_t) f * N + (size_t) i] = (float) big[(size_t) i].real();
+        }
+        return buildWavetable(fr, t.frames, tableNames()[(size_t) index]);
+    }
     auto alloc = [&](int n) { F = n; fr.assign((size_t) F * N, 0.0f); };
     std::vector<double> amp((size_t) H, 0.0), ph((size_t) H, 0.0);
     auto clear = [&] { std::fill(amp.begin(), amp.end(), 0.0); std::fill(ph.begin(), ph.end(), 0.0); };
@@ -222,7 +241,7 @@ inline std::unique_ptr<Wavetable> makeFactoryTable(int index) {
 struct WavData {
     std::vector<float> samples; // first channel only
     int sampleRate = 0;
-    int clmFrameSize = 0;       // from a Serum 'clm ' chunk, 0 when absent
+    int clmFrameSize = 0;       // from a 'clm ' chunk, 0 when absent
 };
 
 inline bool parseWav(const uint8_t* b, size_t n, WavData& out, std::string& err) {
@@ -312,4 +331,6 @@ inline std::vector<uint8_t> encodeWav16(const std::vector<float>& l, const std::
     return o;
 }
 
-} // namespace fintrance
+static_assert(sizeof(detail::kSampledTables) / sizeof(detail::kSampledTables[0]) == 22, "one entry per sampled name in tableNames()");
+
+} // namespace tenet

@@ -1,10 +1,10 @@
 // Factory patches. Each one lists only what differs from the parameter defaults.
 // Master levels come from PresetLevels.inc, written by tools/patch_levels.
 #pragma once
-#include "Params.h"
+#include "MorePresets.h"
 #include <string>
 
-namespace fintrance {
+namespace tenet {
 
 struct Patch {
     const char* name;
@@ -157,9 +157,15 @@ inline std::vector<Patch> buildPatches() {
         {"env1A", 0.001f}, {"env1D", 0.25f}, {"env1S", 0.3f}, {"env1R", 0.06f}, {"env2A", 0.001f}, {"env2D", 0.15f}, {"env2S", 0},
         MM(1, msEnv2, mdCutoff, 0.4), MM(2, msMacro1, mdCutoff, 0.3), MM(3, msMacro2, mdDrive, 0.6)}},
         ". . 1! .  . . 1! .  . . 1! .  . . 1! 1");
+    for (const auto& sp : shortPatches()) all.push_back(expandShortPatch<Patch>(sp));
     return all;
 }
 
+inline const std::vector<Patch>& factoryPatches();
+inline bool patchHasPattern(int index) {
+    for (const auto& kv : factoryPatches()[(size_t) index].values) if (std::string(kv.first) == "arpOn" && kv.second > 0.5f) return true;
+    return false;
+}
 inline const std::vector<Patch>& factoryPatches() { static const std::vector<Patch> p = buildPatches(); return p; }
 
 #undef MM
@@ -185,4 +191,4 @@ inline void applyPatch(int index, float* params) {
     if ((size_t) index < lv.size()) params[pMaster] = lv[(size_t) index];
 }
 
-} // namespace fintrance
+} // namespace tenet

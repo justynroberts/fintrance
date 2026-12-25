@@ -1,4 +1,4 @@
-// FinTrance editor building blocks: palette, typeface, icons, controls.
+// Tenet editor building blocks: palette, typeface, icons, controls.
 // The panel reads as a ledger: every parameter is a typeset row with its value always printed.
 #pragma once
 #include "PluginProcessor.h"
@@ -98,17 +98,17 @@ inline void focusRing(juce::Graphics& g, const juce::Component& c, juce::Rectang
 // One parameter as a ledger row: label, a bar, and the value in figures. Drag anywhere on the row.
 class Bar : public juce::Slider {
 public:
-    Bar(FinTranceProcessor& p, int paramId, juce::String labelText, Role r = Role::Text, int dest = 0, int labelWidth = 66, int valueWidth = 52)
+    Bar(TenetProcessor& p, int paramId, juce::String labelText, Role r = Role::Text, int dest = 0, int labelWidth = 66, int valueWidth = 52)
         : proc(p), id(paramId), label(std::move(labelText)), role(r), modDest(dest), labelW(labelWidth), valueW(valueWidth) {
         setSliderStyle(juce::Slider::LinearHorizontal);
         setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         setSliderSnapsToMousePosition(false);
         setMouseDragSensitivity(220);
-        attach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.apvts, fintrance::paramDef(paramId).id, *this);
-        setDoubleClickReturnValue(true, fintrance::paramDef(paramId).def);
+        attach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.apvts, tenet::paramDef(paramId).id, *this);
+        setDoubleClickReturnValue(true, tenet::paramDef(paramId).def);
         setWantsKeyboardFocus(true);
-        setTitle(fintrance::paramDef(paramId).name);
-        const auto& d = fintrance::paramDef(paramId);
+        setTitle(tenet::paramDef(paramId).name);
+        const auto& d = tenet::paramDef(paramId);
         bipolar = d.min < 0 && d.max > 0;
     }
     void mouseEnter(const juce::MouseEvent& e) override { juce::Slider::mouseEnter(e); repaint(); }
@@ -133,12 +133,12 @@ public:
         if (bipolar) { g.setColour(pal.muted); g.fillRect(x0 + 0.5f * bw - 0.5f, cy - 4.0f, 1.0f, 8.0f); }
         if (modDest > 0) { // modulation range from the matrix, a second line under the bar
             float up = 0, down = 0;
-            for (int s = 0; s < fintrance::kNumSlots; ++s) {
-                if ((int) proc.raw(fintrance::slotParam(s, fintrance::sDst))->load() != modDest) continue;
-                const int src = (int) proc.raw(fintrance::slotParam(s, fintrance::sSrc))->load();
-                const float amt = proc.raw(fintrance::slotParam(s, fintrance::sAmt))->load();
-                if (src == fintrance::msNone || fintrance::same(amt, 0.0f)) continue;
-                const bool bi = (src >= fintrance::msLfo1 && src <= fintrance::msLfo4) || src == fintrance::msKeyTrack || src == fintrance::msRandom || src == fintrance::msPitchBend;
+            for (int s = 0; s < tenet::kNumSlots; ++s) {
+                if ((int) proc.raw(tenet::slotParam(s, tenet::sDst))->load() != modDest) continue;
+                const int src = (int) proc.raw(tenet::slotParam(s, tenet::sSrc))->load();
+                const float amt = proc.raw(tenet::slotParam(s, tenet::sAmt))->load();
+                if (src == tenet::msNone || tenet::same(amt, 0.0f)) continue;
+                const bool bi = (src >= tenet::msLfo1 && src <= tenet::msLfo4) || src == tenet::msKeyTrack || src == tenet::msRandom || src == tenet::msPitchBend;
                 if (bi) { up += std::abs(amt); down += std::abs(amt); } else if (amt > 0) up += amt; else down -= amt;
             }
             if (up > 0 || down > 0) {
@@ -150,18 +150,18 @@ public:
     }
 
 private:
-    FinTranceProcessor& proc; int id; juce::String label; Role role; int modDest, labelW, valueW; bool bipolar = false;
+    TenetProcessor& proc; int id; juce::String label; Role role; int modDest, labelW, valueW; bool bipolar = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attach;
 };
 
 // Bipolar amount for a matrix slot.
 class AmountBar : public juce::Slider {
 public:
-    AmountBar(FinTranceProcessor& p, int paramId) {
+    AmountBar(TenetProcessor& p, int paramId) {
         setSliderStyle(juce::Slider::LinearHorizontal); setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         setSliderSnapsToMousePosition(false); setMouseDragSensitivity(220);
-        attach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.apvts, fintrance::paramDef(paramId).id, *this);
-        setDoubleClickReturnValue(true, 0.0); setWantsKeyboardFocus(true); setTitle(fintrance::paramDef(paramId).name);
+        attach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.apvts, tenet::paramDef(paramId).id, *this);
+        setDoubleClickReturnValue(true, 0.0); setWantsKeyboardFocus(true); setTitle(tenet::paramDef(paramId).name);
     }
     void focusGained(FocusChangeType) override { repaint(); }
     void focusLost(FocusChangeType) override { repaint(); }
@@ -170,8 +170,8 @@ public:
         const float v = (float) getValue(), bw = (float) getWidth() - 34.0f, mid = bw * 0.5f, cy = (float) getHeight() * 0.5f;
         g.setColour(pal.line); g.fillRect(0.0f, cy + 3.0f, bw, 1.0f);
         g.setColour(pal.muted); g.fillRect(mid - 0.5f, cy - 4.0f, 1.0f, 8.0f);
-        if (!fintrance::same(v, 0.0f)) { g.setColour(pal.mod); g.fillRect(juce::Rectangle<float>(v > 0 ? mid : mid + v * mid, cy - 3.0f, std::abs(v) * mid, 6.0f)); }
-        g.setFont(lk.font(11.5f, 1)); g.setColour(!fintrance::same(v, 0.0f) ? pal.text : pal.muted);
+        if (!tenet::same(v, 0.0f)) { g.setColour(pal.mod); g.fillRect(juce::Rectangle<float>(v > 0 ? mid : mid + v * mid, cy - 3.0f, std::abs(v) * mid, 6.0f)); }
+        g.setFont(lk.font(11.5f, 1)); g.setColour(!tenet::same(v, 0.0f) ? pal.text : pal.muted);
         g.drawText(juce::String(juce::roundToInt(v * 100.0f)), getWidth() - 32, 0, 32, getHeight(), juce::Justification::centredRight, false);
         focusRing(g, *this, getLocalBounds().toFloat().reduced(0.5f));
     }
@@ -182,10 +182,12 @@ private:
 // On/off as a word with a marker: a filled square when on, an outline when off.
 class Switch : public juce::ToggleButton {
 public:
-    Switch(FinTranceProcessor& p, int paramId, const juce::String& labelText, bool heading = false) : isHeading(heading) {
-        setButtonText(labelText); setTitle(fintrance::paramDef(paramId).name); setWantsKeyboardFocus(true);
-        attach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, fintrance::paramDef(paramId).id, *this);
+    Switch(TenetProcessor& p, int paramId, const juce::String& labelText, bool heading = false) : isHeading(heading) {
+        setButtonText(labelText); setTitle(tenet::paramDef(paramId).name); setWantsKeyboardFocus(true);
+        attach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, tenet::paramDef(paramId).id, *this);
     }
+    // A switch for something that is not a host parameter.
+    Switch(const juce::String& labelText, const juce::String& tip) : isHeading(false) { setButtonText(labelText); setTitle(labelText); setTooltip(tip); setWantsKeyboardFocus(true); }
     void paintButton(juce::Graphics& g, bool over, bool) override {
         const auto& lk = Look::of(*this); const auto& pal = lk.pal;
         const float cy = (float) getHeight() * 0.5f;
@@ -205,8 +207,8 @@ private:
 
 class Choice : public juce::ComboBox {
 public:
-    Choice(FinTranceProcessor& p, int paramId) {
-        const auto& d = fintrance::paramDef(paramId);
+    Choice(TenetProcessor& p, int paramId) {
+        const auto& d = tenet::paramDef(paramId);
         int i = 1; for (const auto& c : *d.choices) addItem(c, i++);
         setTitle(d.name); setWantsKeyboardFocus(true);
         attach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(p.apvts, d.id, *this);
@@ -232,6 +234,21 @@ public:
     }
 private:
     const char* svg; int size; juce::String label;
+};
+
+// The mark, the name and who makes it. Click for version and credits.
+class Brand : public juce::Button {
+public:
+    Brand() : juce::Button("About Tenet") { setTitle("About Tenet"); setTooltip("About Tenet"); setWantsKeyboardFocus(true); mark = juce::Drawable::createFromImageData(BinaryData::logo_svg, (size_t) BinaryData::logo_svgSize); }
+    void paintButton(juce::Graphics& g, bool, bool) override {
+        const auto& lk = Look::of(*this); const auto& pal = lk.pal;
+        if (mark) mark->drawWithin(g, juce::Rectangle<float>(0.0f, 5.0f, 26.0f, 26.0f), juce::RectanglePlacement::centred, 1.0f);
+        g.setColour(pal.text); g.setFont(lk.font(17.0f, 2)); g.drawText("Tenet", 34, 0, getWidth() - 34, 21, juce::Justification::centredLeft, false);
+        g.setColour(pal.muted); g.setFont(lk.font(10.5f, 0)); g.drawText("by Fintonlabs", 34, 19, getWidth() - 34, 14, juce::Justification::centredLeft, false);
+        focusRing(g, *this, getLocalBounds().toFloat().reduced(0.5f));
+    }
+private:
+    std::unique_ptr<juce::Drawable> mark;
 };
 
 // A row of words, the current one underlined. Used for tabs and for the theme choice.

@@ -1,9 +1,9 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-using namespace fintrance;
+using namespace tenet;
 
-juce::AudioProcessorValueTreeState::ParameterLayout FinTranceProcessor::createLayout() {
+juce::AudioProcessorValueTreeState::ParameterLayout TenetProcessor::createLayout() {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (int i = 0; i < kNumParams; ++i) {
         const ParamDef& d = paramDef(i);
@@ -42,9 +42,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FinTranceProcessor::createLa
     return layout;
 }
 
-FinTranceProcessor::FinTranceProcessor()
+TenetProcessor::TenetProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts(*this, nullptr, "FinTrance", createLayout()) {
+      apvts(*this, nullptr, "FinTrance", createLayout()) { // the name up to v0.2: changing it would stop old projects loading
     rawParams.resize((size_t) kNumParams); ranged.resize((size_t) kNumParams);
     for (int i = 0; i < kNumParams; ++i) { rawParams[(size_t) i] = apvts.getRawParameterValue(paramDef(i).id); ranged[(size_t) i] = apvts.getParameter(paramDef(i).id); }
     for (int o = 0; o < kNumOscs; ++o) installFactorySync(o, (int) rawParams[(size_t) oscParam(o, oTable)]->load());
@@ -52,21 +52,21 @@ FinTranceProcessor::FinTranceProcessor()
     startTimerHz(30);
 }
 
-FinTranceProcessor::~FinTranceProcessor() {
+TenetProcessor::~TenetProcessor() {
     stopTimer();
     pool.removeAllJobs(true, 5000);
 }
 
-bool FinTranceProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+bool TenetProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void FinTranceProcessor::prepareToPlay(double sampleRate, int) {
+void TenetProcessor::prepareToPlay(double sampleRate, int) {
     engine.prepare(sampleRate);
     setLatencySamples(Engine::latencySamples());
 }
 
-void FinTranceProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+void TenetProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     blockCounter.fetch_add(1, std::memory_order_relaxed);
@@ -114,7 +114,7 @@ void FinTranceProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
 }
 
 // ---- wavetables ----------------------------------------------------------
-void FinTranceProcessor::install(int osc, std::unique_ptr<Wavetable> wt, bool user, const juce::String& name, int factoryIndex) {
+void TenetProcessor::install(int osc, std::unique_ptr<Wavetable> wt, bool user, const juce::String& name, int factoryIndex) {
     const juce::ScopedLock sl(stateLock);
     TableSlot& s = slots[osc];
     s.live.store(wt.get(), std::memory_order_release);
@@ -125,13 +125,13 @@ void FinTranceProcessor::install(int osc, std::unique_ptr<Wavetable> wt, bool us
     if (juce::MessageManager::existsAndIsCurrentThread()) collectGarbage(false);
 }
 
-void FinTranceProcessor::installFactorySync(int osc, int index) {
+void TenetProcessor::installFactorySync(int osc, int index) {
     const juce::ScopedLock sl(stateLock);
     ++slots[osc].generation;
     install(osc, makeFactoryTable(index), false, juce::String(tableNames()[(size_t) juce::jlimit(0, (int) tableNames().size() - 1, index)]), index);
 }
 
-void FinTranceProcessor::requestFactory(int osc, int index) {
+void TenetProcessor::requestFactory(int osc, int index) {
     const juce::ScopedLock sl(stateLock);
     const int gen = ++slots[osc].generation;
     slots[osc].factoryIndex = index; // so the poll below does not ask twice
@@ -142,7 +142,7 @@ void FinTranceProcessor::requestFactory(int osc, int index) {
     });
 }
 
-void FinTranceProcessor::collectGarbage(bool force) {
+void TenetProcessor::collectGarbage(bool force) {
     const juce::ScopedLock sl(stateLock);
     // A retired table is freed once the audio thread has started two blocks since it was swapped out,
     // or when no audio callback has run for a second.
@@ -151,7 +151,7 @@ void FinTranceProcessor::collectGarbage(bool force) {
     retired.erase(std::remove_if(retired.begin(), retired.end(), [&](const Retired& r) { return force || idle || now - r.block >= 2u; }), retired.end());
 }
 
-juce::String FinTranceProcessor::importWavetable(int osc, const juce::File& file) {
+juce::String TenetProcessor::importWavetable(int osc, const juce::File& file) {
     juce::MemoryBlock mb;
     if (!file.existsAsFile() || file.getSize() > 64 * 1024 * 1024 || !file.loadFileAsData(mb)) return "Could not read " + file.getFileName();
     WavData w; std::string err;
@@ -165,21 +165,25 @@ juce::String FinTranceProcessor::importWavetable(int osc, const juce::File& file
     return {};
 }
 
-void FinTranceProcessor::stepTable(int osc, int delta) {
+void TenetProcessor::stepTable(int osc, int delta) {
     const juce::ScopedLock sl(stateLock);
     const int count = (int) tableNames().size();
     const int cur = slots[osc].user ? (delta > 0 ? -1 : 0) : (int) rawParams[(size_t) oscParam(osc, oTable)]->load();
-    const int next = ((cur + delta) % count + count) % count;
+    selectTable(osc, ((cur + delta) % count + count) % count);
+}
+
+void TenetProcessor::selectTable(int osc, int next) {
+    const juce::ScopedLock sl(stateLock);
     if (slots[osc].user) { slots[osc].user = false; slots[osc].factoryIndex = -1; }
     setParam(oscParam(osc, oTable), (float) next);
 }
 
-void FinTranceProcessor::setParam(int paramId, float realValue) {
+void TenetProcessor::setParam(int paramId, float realValue) {
     auto* p = ranged[(size_t) paramId];
     p->beginChangeGesture(); p->setValueNotifyingHost(p->convertTo0to1(realValue)); p->endChangeGesture();
 }
 
-void FinTranceProcessor::timerCallback() {
+void TenetProcessor::timerCallback() {
     const int prog = pendingProgram.exchange(-1);
     if (prog >= 0 && prog < getNumPrograms()) setCurrentProgram(prog);
     const juce::ScopedLock sl(stateLock);
@@ -197,29 +201,32 @@ void FinTranceProcessor::timerCallback() {
 }
 
 // ---- patches and state ---------------------------------------------------
-const juce::String FinTranceProcessor::getProgramName(int index) {
+const juce::String TenetProcessor::getProgramName(int index) {
     const auto& p = factoryPatches();
     return index >= 0 && index < (int) p.size() ? juce::String(p[(size_t) index].name) : juce::String();
 }
 
-void FinTranceProcessor::setCurrentProgram(int index) {
+void TenetProcessor::setCurrentProgram(int index) {
     if (index < 0 || index >= getNumPrograms()) return;
     if (!juce::MessageManager::existsAndIsCurrentThread()) { pendingProgram.store(index); return; }
     const juce::ScopedLock sl(stateLock);
     if (restoring) { currentProgram = index; return; }
     std::vector<float> v((size_t) kNumParams);
     applyPatch(index, v.data());
-    for (int i = 0; i < kNumParams; ++i) ranged[(size_t) i]->setValueNotifyingHost(ranged[(size_t) i]->convertTo0to1(v[(size_t) i]));
+    // Keep pattern: a running pattern always stays, and a patch without one never wipes the grid.
+    const bool hold = keepPattern.load() && (rawParams[(size_t) pArpOn]->load() > 0.5f || !patchHasPattern(index));
+    for (int i = 0; i < kNumParams; ++i) if (!hold || !isPatternParam(i)) ranged[(size_t) i]->setValueNotifyingHost(ranged[(size_t) i]->convertTo0to1(v[(size_t) i]));
     for (int o = 0; o < kNumOscs; ++o) installFactorySync(o, (int) v[(size_t) oscParam(o, oTable)]);
     currentProgram = index; currentPatchName = getProgramName(index);
 }
 
-juce::ValueTree FinTranceProcessor::buildState() {
+juce::ValueTree TenetProcessor::buildState() {
     const juce::ScopedLock sl(stateLock);
     juce::ValueTree state = apvts.copyState();
     state.setProperty("program", currentProgram, nullptr);
     state.setProperty("patchName", currentPatchName, nullptr);
     state.setProperty("theme", uiTheme.load(), nullptr);
+    state.setProperty("keepPattern", keepPattern.load(), nullptr);
     state.removeChild(state.getChildWithName("Tables"), nullptr);
     juce::ValueTree tables("Tables");
     for (int o = 0; o < kNumOscs; ++o) {
@@ -236,7 +243,7 @@ juce::ValueTree FinTranceProcessor::buildState() {
     return state;
 }
 
-void FinTranceProcessor::applyState(const juce::ValueTree& stateIn) {
+void TenetProcessor::applyState(const juce::ValueTree& stateIn) {
     const juce::ScopedLock sl(stateLock);
     juce::ValueTree state = stateIn.createCopy();
     const juce::ValueTree tables = state.getChildWithName("Tables");
@@ -253,6 +260,7 @@ void FinTranceProcessor::applyState(const juce::ValueTree& stateIn) {
     currentProgram = juce::jlimit(0, getNumPrograms() - 1, (int) state.getProperty("program", 0));
     currentPatchName = state.getProperty("patchName", getProgramName(currentProgram)).toString();
     uiTheme.store((int) state.getProperty("theme", 0));
+    keepPattern.store((bool) state.getProperty("keepPattern", true));
     bool restored[kNumOscs] = {};
     for (const auto& t : tables) {
         const int o = (int) t.getProperty("osc", -1), count = (int) t.getProperty("frames", 0);
@@ -272,33 +280,33 @@ void FinTranceProcessor::applyState(const juce::ValueTree& stateIn) {
     for (int o = 0; o < kNumOscs; ++o) if (!restored[o]) installFactorySync(o, (int) rawParams[(size_t) oscParam(o, oTable)]->load());
 }
 
-void FinTranceProcessor::getStateInformation(juce::MemoryBlock& destData) {
+void TenetProcessor::getStateInformation(juce::MemoryBlock& destData) {
     if (auto xml = buildState().createXml()) copyXmlToBinary(*xml, destData);
 }
 
-void FinTranceProcessor::setStateInformation(const void* data, int sizeInBytes) {
+void TenetProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes)) {
         const auto tree = juce::ValueTree::fromXml(*xml);
         if (tree.isValid() && tree.hasType(apvts.state.getType())) applyState(tree);
     }
 }
 
-juce::File FinTranceProcessor::userPatchFolder() {
+juce::File TenetProcessor::userPatchFolder() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
 #if JUCE_MAC
         .getChildFile("Application Support")
 #endif
-        .getChildFile("FinTrance").getChildFile("Patches");
+        .getChildFile("Tenet").getChildFile("Patches");
 }
 
-juce::StringArray FinTranceProcessor::userPatchNames() const {
+juce::StringArray TenetProcessor::userPatchNames() const {
     juce::StringArray names;
     for (const auto& f : userPatchFolder().findChildFiles(juce::File::findFiles, false, "*.ftpatch")) names.add(f.getFileNameWithoutExtension());
     names.sortNatural();
     return names;
 }
 
-juce::String FinTranceProcessor::saveUserPatch(const juce::String& nameIn) {
+juce::String TenetProcessor::saveUserPatch(const juce::String& nameIn) {
     const juce::String name = juce::File::createLegalFileName(nameIn.trim());
     if (name.isEmpty()) return "Give the patch a name";
     const juce::File dir = userPatchFolder();
@@ -309,20 +317,46 @@ juce::String FinTranceProcessor::saveUserPatch(const juce::String& nameIn) {
     return {};
 }
 
-bool FinTranceProcessor::loadUserPatch(const juce::String& name) {
+bool TenetProcessor::loadUserPatch(const juce::String& name) {
     auto xml = juce::XmlDocument::parse(userPatchFolder().getChildFile(name + ".ftpatch"));
     if (!xml) return false;
     const auto tree = juce::ValueTree::fromXml(*xml);
     if (!tree.isValid() || !tree.hasType(apvts.state.getType())) return false;
     const int theme = uiTheme.load();
+    const bool keep = keepPattern.load(), hold = keep && rawParams[(size_t) pArpOn]->load() > 0.5f;
+    std::vector<float> pattern;
+    for (int i = pArpOn; i < kNumParams; ++i) pattern.push_back(rawParams[(size_t) i]->load());
     applyState(tree);
-    uiTheme.store(theme); // a patch does not change the look
+    uiTheme.store(theme); keepPattern.store(keep); // a patch does not change the look or this choice
+    if (hold) for (int i = pArpOn; i < kNumParams; ++i) ranged[(size_t) i]->setValueNotifyingHost(ranged[(size_t) i]->convertTo0to1(pattern[(size_t) (i - pArpOn)]));
     const juce::ScopedLock sl(stateLock);
     currentPatchName = name;
     return true;
 }
 
-void FinTranceProcessor::stepPatch(int delta) {
+void TenetProcessor::loadPattern(int index) {
+    const auto& all = namedPatterns();
+    if (index < 0 || index >= (int) all.size()) return;
+    std::vector<float> v((size_t) kNumParams, 0.0f);
+    applyNamedPattern(all[(size_t) index], v.data());
+    for (int i = pArpOn; i < kNumParams; ++i) if (i != pArpLatch && i != pArpStyle) setParam(i, v[(size_t) i]);
+    lastPattern = index;
+}
+
+int TenetProcessor::patternIndex() const {
+    std::vector<float> v((size_t) kNumParams);
+    for (int i = 0; i < kNumParams; ++i) v[(size_t) i] = rawParams[(size_t) i]->load();
+    return matchPattern(v.data());
+}
+
+juce::String TenetProcessor::patternName() const { const int i = patternIndex(); return i < 0 ? juce::String("Custom") : juce::String(namedPatterns()[(size_t) i].name); }
+
+void TenetProcessor::stepPattern(int delta) {
+    const int n = (int) namedPatterns().size(), now = patternIndex();
+    loadPattern((((now < 0 ? lastPattern : now) + delta) % n + n) % n);
+}
+
+void TenetProcessor::stepPatch(int delta) {
     // factory patches first, then user patches, wrapping
     const juce::StringArray user = userPatchNames();
     const int nf = getNumPrograms(), total = nf + user.size();
@@ -332,6 +366,6 @@ void FinTranceProcessor::stepPatch(int delta) {
     if (next < nf) setCurrentProgram(next); else loadUserPatch(user[next - nf]);
 }
 
-juce::AudioProcessorEditor* FinTranceProcessor::createEditor() { return new FinTranceEditor(*this); }
+juce::AudioProcessorEditor* TenetProcessor::createEditor() { return new TenetEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new FinTranceProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TenetProcessor(); }

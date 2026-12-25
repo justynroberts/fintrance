@@ -1,4 +1,4 @@
-// FinTrance parameter table. Every parameter is defined once here; the JUCE layout,
+// Tenet parameter table. Every parameter is defined once here; the JUCE layout,
 // the modulation destinations and the factory patches are all derived from it.
 #pragma once
 #include <cmath>
@@ -6,7 +6,7 @@
 #include <vector>
 #include <algorithm>
 
-namespace fintrance {
+namespace tenet {
 
 constexpr int kNumOscs = 2;
 constexpr int kNumEnvs = 3;
@@ -88,10 +88,17 @@ inline const std::vector<std::string>& arpModeNames() { static const std::vector
 enum ArpMode { amUp, amDown, amUpDown, amPlayed, amRandom, amChord, amPattern };
 inline const std::vector<std::string>& arpRateNames() { static const std::vector<std::string> v{"1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32"}; return v; }
 inline float arpRateBeats(int i) { static const float b[] = {1.0f, 0.5f, 1.0f / 3, 0.25f, 1.0f / 6, 0.125f}; return b[std::clamp(i, 0, 5)]; }
-inline const std::vector<std::string>& arpStyleNames() { static const std::vector<std::string> v{"Rolling", "Anthem", "Pluck", "Offbeat", "Gated", "Random"}; return v; }
+inline const std::vector<std::string>& arpStyleNames() { static const std::vector<std::string> v{"Rolling", "Anthem", "Pluck", "Offbeat", "Gated", "Random",
+                                                                                                                   "Triplet", "Psy bass", "Stabs", "Call", "Climb", "Euclid"}; return v; }
+inline bool arpStyleIsChord(int style) { return style == 4 || style == 8; } // these write a rhythm for the whole chord
+constexpr int kDrawnTables = 9; // the first tables are computed, the rest are sampled
 inline const std::vector<std::string>& tableNames() {
     static const std::vector<std::string> v{"Basic shapes", "PWM", "Harmonic sweep", "Formant", "FM bell", "Sync sweep",
-                                            "Organ", "Digital", "Spectral"};
+                                            "Organ", "Digital", "Spectral",
+                                            // sampled single cycles, core/Waves.inc
+                                            "Piano", "Electric piano", "Clavinet", "Drawbars", "Acoustic guitar", "Electric guitar", "Distorted",
+                                            "Bass guitar", "Cello", "Violin", "Flute", "Clarinet", "Saxophone", "Voice", "Theremin", "FM synth",
+                                            "Overtones", "Chip", "Arcade", "Granular", "Hand drawn", "Birds"};
     return v;
 }
 inline const std::vector<std::string>& modSourceNames() {
@@ -284,4 +291,4 @@ inline int destParam(int dest) {
     }
 }
 
-} // namespace fintrance
+} // namespace tenet

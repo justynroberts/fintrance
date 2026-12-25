@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <algorithm>
 
-namespace fintrance {
+namespace tenet {
 
 constexpr float kPi = 3.14159265358979323846f;
 
@@ -97,4 +97,4 @@ inline float lfoShape(int shape, double phaseTotal, uint32_t seed) {
     }
 }
 
-} // namespace fintrance
+} // namespace tenet

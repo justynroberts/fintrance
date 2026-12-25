@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
-using namespace fintrance;
+using namespace tenet;
 int main(int argc, char** argv) {
     const int unison = argc > 1 ? std::atoi(argv[1]) : 8, voices = argc > 2 ? std::atoi(argv[2]) : 16;
     auto a = makeFactoryTable(2), b = makeFactoryTable(3);

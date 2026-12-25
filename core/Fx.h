@@ -3,7 +3,7 @@
 #include "Dsp.h"
 #include <vector>
 
-namespace fintrance {
+namespace tenet {
 
 // 2:1 decimator. 97-tap Kaiser-windowed half-band FIR; delay is 48 input samples (24 output samples).
 struct Decimator {
@@ -141,4 +141,4 @@ struct Reverb {
     }
 };
 
-} // namespace fintrance
+} // namespace tenet

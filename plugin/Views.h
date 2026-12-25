@@ -8,15 +8,15 @@ namespace ui {
 // A marker shows the frame being played and the single cycle at that point is drawn at the right.
 class RibbonView : public juce::Component {
 public:
-    RibbonView(FinTranceProcessor& p, int oscIndex) : proc(p), osc(oscIndex) { setTitle(oscIndex == 0 ? "Osc A wavetable" : "Osc B wavetable"); setMouseCursor(juce::MouseCursor::LeftRightResizeCursor); }
+    RibbonView(TenetProcessor& p, int oscIndex) : proc(p), osc(oscIndex) { setTitle(oscIndex == 0 ? "Osc A wavetable" : "Osc B wavetable"); setMouseCursor(juce::MouseCursor::LeftRightResizeCursor); }
 
     void tick() {
         const bool swapped = syncTable();
-        const float pos = proc.engine.dispVoices.load() > 0 ? proc.engine.dispPos[osc].load() : proc.raw(fintrance::oscParam(osc, fintrance::oPos))->load();
-        const float warp = proc.raw(fintrance::oscParam(osc, fintrance::oWarp))->load();
-        const int mode = (int) proc.raw(fintrance::oscParam(osc, fintrance::oWarpMode))->load();
-        const bool on = proc.raw(fintrance::oscParam(osc, fintrance::oOn))->load() > 0.5f;
-        if (swapped || std::abs(pos - shownPos) > 0.0005f || !fintrance::same(warp, shownWarp) || mode != shownMode || on != shownOn) {
+        const float pos = proc.engine.dispVoices.load() > 0 ? proc.engine.dispPos[osc].load() : proc.raw(tenet::oscParam(osc, tenet::oPos))->load();
+        const float warp = proc.raw(tenet::oscParam(osc, tenet::oWarp))->load();
+        const int mode = (int) proc.raw(tenet::oscParam(osc, tenet::oWarpMode))->load();
+        const bool on = proc.raw(tenet::oscParam(osc, tenet::oOn))->load() > 0.5f;
+        if (swapped || std::abs(pos - shownPos) > 0.0005f || !tenet::same(warp, shownWarp) || mode != shownMode || on != shownOn) {
             shownPos = pos; shownWarp = warp; shownMode = mode; shownOn = on; repaint();
         }
     }
@@ -64,12 +64,12 @@ public:
         g.setColour(dye.withAlpha(shownOn ? 1.0f : 0.4f)); g.strokePath(line, juce::PathStrokeType(1.5f));
     }
 
-    void mouseDown(const juce::MouseEvent& e) override { proc.param(fintrance::oscParam(osc, fintrance::oPos))->beginChangeGesture(); mouseDrag(e); }
+    void mouseDown(const juce::MouseEvent& e) override { proc.param(tenet::oscParam(osc, tenet::oPos))->beginChangeGesture(); mouseDrag(e); }
     void mouseDrag(const juce::MouseEvent& e) override {
         const auto map = mapArea();
-        proc.param(fintrance::oscParam(osc, fintrance::oPos))->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, (float) (e.x - map.getX()) / (float) juce::jmax(1, map.getWidth() - 1)));
+        proc.param(tenet::oscParam(osc, tenet::oPos))->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, (float) (e.x - map.getX()) / (float) juce::jmax(1, map.getWidth() - 1)));
     }
-    void mouseUp(const juce::MouseEvent&) override { proc.param(fintrance::oscParam(osc, fintrance::oPos))->endChangeGesture(); }
+    void mouseUp(const juce::MouseEvent&) override { proc.param(tenet::oscParam(osc, tenet::oPos))->endChangeGesture(); }
 
 private:
     static constexpr int kHarm = 96; // harmonics shown, log-spaced rows
@@ -85,13 +85,13 @@ private:
     void analyse() { // magnitude of each harmonic in each frame, in dB
         spectra.clear();
         if (table == nullptr) return;
-        const int F = table->numFrames, N = fintrance::Wavetable::kFrameSize;
+        const int F = table->numFrames, N = tenet::Wavetable::kFrameSize;
         spectra.assign((size_t) F * kHarm, -120.0f);
         std::vector<std::complex<double>> a((size_t) N);
         for (int f = 0; f < F; ++f) {
             const float* s = table->frame(0, f);
             for (int i = 0; i < N; ++i) a[(size_t) i] = s[i];
-            fintrance::fft(a, false);
+            tenet::fft(a, false);
             for (int h = 1; h <= kHarm; ++h) spectra[(size_t) f * kHarm + (size_t) (h - 1)] = (float) (20.0 * std::log10(std::abs(a[(size_t) h]) / (N * 0.5) + 1e-9));
         }
     }
@@ -117,8 +117,8 @@ private:
             }
         }
     }
-    FinTranceProcessor& proc; int osc;
-    const fintrance::Wavetable* table = nullptr;
+    TenetProcessor& proc; int osc;
+    const tenet::Wavetable* table = nullptr;
     std::vector<float> spectra;
     juce::Image cache;
     float shownPos = -1, shownWarp = -1; int shownMode = -1; bool shownOn = true;
@@ -128,42 +128,42 @@ private:
 // Click a cell to place a note, click it again for a rest. Arrow keys move and change the focused step.
 class StepGrid : public juce::Component {
 public:
-    explicit StepGrid(FinTranceProcessor& p) : proc(p) { setTitle("Pattern grid"); setWantsKeyboardFocus(true); }
+    explicit StepGrid(TenetProcessor& p) : proc(p) { setTitle("Pattern grid"); setWantsKeyboardFocus(true); }
     void tick() {
         uint32_t h = 2166136261u;
-        for (int t = 0; t < fintrance::kArpSteps; ++t) for (int k = 0; k < 3; ++k) h = (h ^ (uint32_t) (int) proc.raw(fintrance::stepParam(t, k))->load()) * 16777619u;
-        h = (h ^ (uint32_t) (int) proc.raw(fintrance::pArpLen)->load()) * 16777619u;
-        h = (h ^ (uint32_t) (proc.raw(fintrance::pArpOn)->load() > 0.5f)) * 16777619u;
-        h = (h ^ (uint32_t) (int) proc.raw(fintrance::pArpMode)->load()) * 16777619u;
+        for (int t = 0; t < tenet::kArpSteps; ++t) for (int k = 0; k < 3; ++k) h = (h ^ (uint32_t) (int) proc.raw(tenet::stepParam(t, k))->load()) * 16777619u;
+        h = (h ^ (uint32_t) (int) proc.raw(tenet::pArpLen)->load()) * 16777619u;
+        h = (h ^ (uint32_t) (proc.raw(tenet::pArpOn)->load() > 0.5f)) * 16777619u;
+        h = (h ^ (uint32_t) (int) proc.raw(tenet::pArpMode)->load()) * 16777619u;
         const int step = proc.engine.dispArpStep.load();
         if (h != hash || step != shownStep) { hash = h; shownStep = step; repaint(); }
     }
     void paint(juce::Graphics& g) override {
         const auto& lk = Look::of(*this); const auto& pal = lk.pal;
-        const bool on = proc.raw(fintrance::pArpOn)->load() > 0.5f;
-        const bool pitched = (int) proc.raw(fintrance::pArpMode)->load() == fintrance::amPattern;
-        const int len = (int) proc.raw(fintrance::pArpLen)->load();
+        const bool on = proc.raw(tenet::pArpOn)->load() > 0.5f;
+        const bool pitched = (int) proc.raw(tenet::pArpMode)->load() == tenet::amPattern;
+        const int len = (int) proc.raw(tenet::pArpLen)->load();
         const float dim = on ? 1.0f : 0.45f;
         g.setFont(lk.font(10.5f, 0));
-        for (int r = 0; r < fintrance::kArpRungs; ++r) { g.setColour(pal.muted.withAlpha(dim)); g.drawText(juce::String(fintrance::kArpRungs - r), 0, rowY(r), kGutter - 8, kRow, juce::Justification::centredRight, false); }
+        for (int r = 0; r < tenet::kArpRungs; ++r) { g.setColour(pal.muted.withAlpha(dim)); g.drawText(juce::String(tenet::kArpRungs - r), 0, rowY(r), kGutter - 8, kRow, juce::Justification::centredRight, false); }
         g.setColour(pal.muted.withAlpha(dim));
         g.drawText("acc", 0, laneY(0), kGutter - 8, kRow, juce::Justification::centredRight, false);
         g.drawText("tie", 0, laneY(1), kGutter - 8, kRow, juce::Justification::centredRight, false);
         int prevRung = 0;
-        for (int t = 0; t < fintrance::kArpSteps; ++t) {
+        for (int t = 0; t < tenet::kArpSteps; ++t) {
             const float x = colX(t), w = colW();
-            const int rung = (int) proc.raw(fintrance::stepParam(t, fintrance::tNote))->load();
-            const bool accent = proc.raw(fintrance::stepParam(t, fintrance::tAccent))->load() > 0.5f, tie = proc.raw(fintrance::stepParam(t, fintrance::tTie))->load() > 0.5f;
+            const int rung = (int) proc.raw(tenet::stepParam(t, tenet::tNote))->load();
+            const bool accent = proc.raw(tenet::stepParam(t, tenet::tAccent))->load() > 0.5f, tie = proc.raw(tenet::stepParam(t, tenet::tTie))->load() > 0.5f;
             const float a = dim * (t < len ? 1.0f : 0.3f);
             // the beat's first step sits on a lifted ground; the playing step is lifted further
             if (t % 4 == 0) { g.setColour(pal.surface); g.fillRect(x, (float) rowY(0), w - 1.0f, (float) (laneY(1) + kRow - rowY(0))); }
             if (t == shownStep && on) { g.setColour(pal.raised); g.fillRect(x, (float) rowY(0), w - 1.0f, (float) (laneY(1) + kRow - rowY(0))); g.setColour(pal.mod); g.fillRect(x, 2.0f, w - 1.0f, 3.0f); }
             g.setFont(lk.font(10.5f, t % 4 == 0 ? 2 : 0)); g.setColour((t % 4 == 0 ? pal.text : pal.muted).withAlpha(a));
             g.drawText(juce::String(t + 1), (int) x, 6, (int) w - 1, 12, juce::Justification::centred, false);
-            for (int r = 0; r < fintrance::kArpRungs; ++r) { g.setColour(pal.line.withAlpha(0.55f * a)); g.fillRect(x + 3.0f, (float) rowY(r) + (float) kRow - 1.0f, w - 7.0f, 1.0f); }
+            for (int r = 0; r < tenet::kArpRungs; ++r) { g.setColour(pal.line.withAlpha(0.55f * a)); g.fillRect(x + 3.0f, (float) rowY(r) + (float) kRow - 1.0f, w - 7.0f, 1.0f); }
             const int sounding = tie ? prevRung : rung;
             if (sounding > 0) {
-                const float y = (float) rowY(fintrance::kArpRungs - sounding);
+                const float y = (float) rowY(tenet::kArpRungs - sounding);
                 const juce::Colour c = pitched ? pal.mod : pal.text;
                 if (tie) { g.setColour(c.withAlpha(0.45f * a)); g.fillRect(x - 1.0f, y + 4.0f, w, (float) kRow - 9.0f); }
                 else { g.setColour(c.withAlpha((accent ? 1.0f : 0.62f) * a)); g.fillRect(x + 2.0f, y + 2.0f, w - 5.0f, (float) kRow - 5.0f); }
@@ -181,13 +181,13 @@ public:
     void mouseDown(const juce::MouseEvent& e) override { paintNote = -1; edit(e, true); }
     void mouseDrag(const juce::MouseEvent& e) override { edit(e, false); }
     bool keyPressed(const juce::KeyPress& k) override {
-        const int rung = (int) proc.raw(fintrance::stepParam(cursor, fintrance::tNote))->load();
-        if (k == juce::KeyPress::leftKey) cursor = (cursor + fintrance::kArpSteps - 1) % fintrance::kArpSteps;
-        else if (k == juce::KeyPress::rightKey) cursor = (cursor + 1) % fintrance::kArpSteps;
-        else if (k == juce::KeyPress::upKey) proc.setParam(fintrance::stepParam(cursor, fintrance::tNote), (float) juce::jmin(fintrance::kArpRungs, rung + 1));
-        else if (k == juce::KeyPress::downKey) proc.setParam(fintrance::stepParam(cursor, fintrance::tNote), (float) juce::jmax(0, rung - 1));
-        else if (k.getTextCharacter() == 'a') toggle(cursor, fintrance::tAccent);
-        else if (k.getTextCharacter() == 't') toggle(cursor, fintrance::tTie);
+        const int rung = (int) proc.raw(tenet::stepParam(cursor, tenet::tNote))->load();
+        if (k == juce::KeyPress::leftKey) cursor = (cursor + tenet::kArpSteps - 1) % tenet::kArpSteps;
+        else if (k == juce::KeyPress::rightKey) cursor = (cursor + 1) % tenet::kArpSteps;
+        else if (k == juce::KeyPress::upKey) proc.setParam(tenet::stepParam(cursor, tenet::tNote), (float) juce::jmin(tenet::kArpRungs, rung + 1));
+        else if (k == juce::KeyPress::downKey) proc.setParam(tenet::stepParam(cursor, tenet::tNote), (float) juce::jmax(0, rung - 1));
+        else if (k.getTextCharacter() == 'a') toggle(cursor, tenet::tAccent);
+        else if (k.getTextCharacter() == 't') toggle(cursor, tenet::tTie);
         else return false;
         repaint(); return true;
     }
@@ -196,39 +196,39 @@ public:
 
 private:
     static constexpr int kGutter = 34, kTop = 20, kRow = 14;
-    float colW() const { return (float) (getWidth() - kGutter) / (float) fintrance::kArpSteps; }
+    float colW() const { return (float) (getWidth() - kGutter) / (float) tenet::kArpSteps; }
     float colX(int t) const { return (float) kGutter + colW() * (float) t; }
     int rowY(int r) const { return kTop + r * kRow; }
-    int laneY(int which) const { return kTop + fintrance::kArpRungs * kRow + 5 + which * kRow; }
-    void toggle(int step, int which) { proc.setParam(fintrance::stepParam(step, which), proc.raw(fintrance::stepParam(step, which))->load() > 0.5f ? 0.0f : 1.0f); }
+    int laneY(int which) const { return kTop + tenet::kArpRungs * kRow + 5 + which * kRow; }
+    void toggle(int step, int which) { proc.setParam(tenet::stepParam(step, which), proc.raw(tenet::stepParam(step, which))->load() > 0.5f ? 0.0f : 1.0f); }
     void edit(const juce::MouseEvent& e, bool first) {
         if (e.x < kGutter) return;
-        const int t = juce::jlimit(0, fintrance::kArpSteps - 1, (int) ((float) (e.x - kGutter) / colW()));
+        const int t = juce::jlimit(0, tenet::kArpSteps - 1, (int) ((float) (e.x - kGutter) / colW()));
         cursor = t;
-        if (e.y >= laneY(0)) { if (first) toggle(t, e.y >= laneY(1) ? fintrance::tTie : fintrance::tAccent); return; }
-        const int r = juce::jlimit(0, fintrance::kArpRungs - 1, (e.y - kTop) / kRow), rung = fintrance::kArpRungs - r;
-        const int cur = (int) proc.raw(fintrance::stepParam(t, fintrance::tNote))->load();
+        if (e.y >= laneY(0)) { if (first) toggle(t, e.y >= laneY(1) ? tenet::tTie : tenet::tAccent); return; }
+        const int r = juce::jlimit(0, tenet::kArpRungs - 1, (e.y - kTop) / kRow), rung = tenet::kArpRungs - r;
+        const int cur = (int) proc.raw(tenet::stepParam(t, tenet::tNote))->load();
         if (first) paintNote = cur == rung ? 0 : 1; // first click decides whether this drag writes notes or rests
         const int want = paintNote == 0 ? (cur == rung ? 0 : cur) : rung;
-        if (want != cur) proc.setParam(fintrance::stepParam(t, fintrance::tNote), (float) want);
-        if (paintNote == 1 && proc.raw(fintrance::stepParam(t, fintrance::tTie))->load() > 0.5f) proc.setParam(fintrance::stepParam(t, fintrance::tTie), 0.0f);
+        if (want != cur) proc.setParam(tenet::stepParam(t, tenet::tNote), (float) want);
+        if (paintNote == 1 && proc.raw(tenet::stepParam(t, tenet::tTie))->load() > 0.5f) proc.setParam(tenet::stepParam(t, tenet::tTie), 0.0f);
     }
-    FinTranceProcessor& proc; uint32_t hash = 0; int shownStep = -2, cursor = 0, paintNote = -1;
+    TenetProcessor& proc; uint32_t hash = 0; int shownStep = -2, cursor = 0, paintNote = -1;
 };
 
 // Filter response drawn over the live output spectrum. Drag: left-right cutoff, up-down resonance.
 class FilterView : public juce::Component {
 public:
-    explicit FilterView(FinTranceProcessor& p) : proc(p) { for (auto& b : bands) b = -120.0f; setTitle("Filter response"); setMouseCursor(juce::MouseCursor::CrosshairCursor); }
+    explicit FilterView(TenetProcessor& p) : proc(p) { for (auto& b : bands) b = -120.0f; setTitle("Filter response"); setMouseCursor(juce::MouseCursor::CrosshairCursor); }
     void tick() {
         // spectrum of the last 2048 output samples
         const int N = 2048, w = proc.scopeWrite.load();
         std::vector<std::complex<double>> a((size_t) N);
         for (int i = 0; i < N; ++i) {
             const double win = 0.5 - 0.5 * std::cos(2.0 * juce::MathConstants<double>::pi * i / (N - 1));
-            a[(size_t) i] = proc.scope[(w - N + i) & (FinTranceProcessor::kScopeSize - 1)] * win;
+            a[(size_t) i] = proc.scope[(w - N + i) & (TenetProcessor::kScopeSize - 1)] * win;
         }
-        fintrance::fft(a, false);
+        tenet::fft(a, false);
         const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 48000.0;
         for (int b = 0; b < kBands; ++b) {
             const double f0 = 20.0 * std::pow(1000.0, (double) b / kBands), f1 = 20.0 * std::pow(1000.0, (double) (b + 1) / kBands);
@@ -253,12 +253,12 @@ public:
         sp.lineTo(r.getRight(), r.getBottom()); sp.closeSubPath();
         g.setColour(pal.muted.withAlpha(0.22f)); g.fillPath(sp);
 
-        const bool on = proc.raw(fintrance::pFltOn)->load() > 0.5f;
-        const int type = (int) proc.raw(fintrance::pFltType)->load();
+        const bool on = proc.raw(tenet::pFltOn)->load() > 0.5f;
+        const int type = (int) proc.raw(tenet::pFltType)->load();
         const bool two = type == 1 || type == 3 || type == 5;
-        const float cutN = proc.engine.dispVoices.load() > 0 ? proc.engine.dispCutoff.load() : fintrance::paramDef(fintrance::pFltCutoff).toNorm(proc.raw(fintrance::pFltCutoff)->load());
-        const float fc = fintrance::paramDef(fintrance::pFltCutoff).fromNorm(cutN);
-        float q = 0.707f * std::pow(42.0f, proc.raw(fintrance::pFltRes)->load()); if (two) q = std::pow(q, 0.62f);
+        const float cutN = proc.engine.dispVoices.load() > 0 ? proc.engine.dispCutoff.load() : tenet::paramDef(tenet::pFltCutoff).toNorm(proc.raw(tenet::pFltCutoff)->load());
+        const float fc = tenet::paramDef(tenet::pFltCutoff).fromNorm(cutN);
+        float q = 0.707f * std::pow(42.0f, proc.raw(tenet::pFltRes)->load()); if (two) q = std::pow(q, 0.62f);
         const float k = 1.0f / q;
         juce::Path curve;
         for (int i = 0; i <= 160; ++i) {
@@ -273,24 +273,24 @@ public:
         g.setColour(pal.text.withAlpha(on ? 1.0f : 0.3f)); g.strokePath(curve, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved));
         g.setColour(pal.mod.withAlpha(on ? 0.9f : 0.3f)); g.fillRect(xFor(fc) - 0.5f, r.getY(), 1.0f, r.getHeight());
     }
-    void mouseDown(const juce::MouseEvent& e) override { proc.param(fintrance::pFltCutoff)->beginChangeGesture(); proc.param(fintrance::pFltRes)->beginChangeGesture(); mouseDrag(e); }
+    void mouseDown(const juce::MouseEvent& e) override { proc.param(tenet::pFltCutoff)->beginChangeGesture(); proc.param(tenet::pFltRes)->beginChangeGesture(); mouseDrag(e); }
     void mouseDrag(const juce::MouseEvent& e) override {
-        proc.param(fintrance::pFltCutoff)->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, (float) e.x / (float) getWidth()));
-        proc.param(fintrance::pFltRes)->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, 1.0f - (float) e.y / (float) getHeight()));
+        proc.param(tenet::pFltCutoff)->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, (float) e.x / (float) getWidth()));
+        proc.param(tenet::pFltRes)->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, 1.0f - (float) e.y / (float) getHeight()));
     }
-    void mouseUp(const juce::MouseEvent&) override { proc.param(fintrance::pFltCutoff)->endChangeGesture(); proc.param(fintrance::pFltRes)->endChangeGesture(); }
+    void mouseUp(const juce::MouseEvent&) override { proc.param(tenet::pFltCutoff)->endChangeGesture(); proc.param(tenet::pFltRes)->endChangeGesture(); }
 private:
     static constexpr int kBands = 72;
     float xFor(float hz) const { return (float) getWidth() * std::log(hz / 20.0f) / std::log(1000.0f); }
-    FinTranceProcessor& proc; float bands[kBands] = {};
+    TenetProcessor& proc; float bands[kBands] = {};
 };
 
 class EnvView : public juce::Component {
 public:
-    explicit EnvView(FinTranceProcessor& p) : proc(p) { setTitle("Envelope shape"); }
+    explicit EnvView(TenetProcessor& p) : proc(p) { setTitle("Envelope shape"); }
     int env = 0;
     void tick() {
-        float v[5] = {proc.raw(fintrance::envParam(env, 0))->load(), proc.raw(fintrance::envParam(env, 1))->load(), proc.raw(fintrance::envParam(env, 2))->load(), proc.raw(fintrance::envParam(env, 3))->load(), proc.engine.dispEnv[env].load()};
+        float v[5] = {proc.raw(tenet::envParam(env, 0))->load(), proc.raw(tenet::envParam(env, 1))->load(), proc.raw(tenet::envParam(env, 2))->load(), proc.raw(tenet::envParam(env, 3))->load(), proc.engine.dispEnv[env].load()};
         bool ch = shownEnv != env; for (int i = 0; i < 5; ++i) if (std::abs(v[i] - shown[i]) > 1e-4f) { ch = true; shown[i] = v[i]; }
         shownEnv = env; if (ch) repaint();
     }
@@ -316,45 +316,45 @@ public:
         if (lv > 0.001f) { g.setColour(pal.mod); g.fillRect(r.getX(), Y(lv) - 0.5f, r.getWidth(), 1.0f); g.fillRect(r.getRight() - 3.0f, Y(lv) - 3.0f, 6.0f, 6.0f); }
     }
 private:
-    FinTranceProcessor& proc; float shown[5] = {-1, -1, -1, -1, -1}; int shownEnv = -1;
+    TenetProcessor& proc; float shown[5] = {-1, -1, -1, -1, -1}; int shownEnv = -1;
 };
 
 class LfoView : public juce::Component {
 public:
-    explicit LfoView(FinTranceProcessor& p) : proc(p) { setTitle("LFO shape"); }
+    explicit LfoView(TenetProcessor& p) : proc(p) { setTitle("LFO shape"); }
     int lfo = 0;
     void tick() { repaint(); }
     void paint(juce::Graphics& g) override {
         const auto& lk = Look::of(*this); const auto& pal = lk.pal;
         const auto r = getLocalBounds().toFloat().reduced(8.0f, 10.0f);
-        const int shape = (int) proc.raw(fintrance::lfoParam(lfo, fintrance::lShape))->load();
+        const int shape = (int) proc.raw(tenet::lfoParam(lfo, tenet::lShape))->load();
         const double phase = proc.engine.dispLfoPhase[lfo].load(), cyc = std::floor(phase);
         g.setColour(pal.line); g.fillRect(r.getX(), r.getCentreY() - 0.5f, r.getWidth(), 1.0f);
         juce::Path p;
         for (int i = 0; i <= 200; ++i) {
-            const float v = fintrance::lfoShape(shape, cyc + (double) i / 200.0 * 0.9999, 77u + (uint32_t) lfo);
+            const float v = tenet::lfoShape(shape, cyc + (double) i / 200.0 * 0.9999, 77u + (uint32_t) lfo);
             const float x = r.getX() + r.getWidth() * (float) i / 200.0f, y = r.getCentreY() - v * r.getHeight() * 0.5f;
             if (i == 0) p.startNewSubPath(x, y); else p.lineTo(x, y);
         }
         g.setColour(pal.text); g.strokePath(p, juce::PathStrokeType(2.0f));
-        const float fr = (float) (phase - cyc), v = fintrance::lfoShape(shape, phase, 77u + (uint32_t) lfo);
+        const float fr = (float) (phase - cyc), v = tenet::lfoShape(shape, phase, 77u + (uint32_t) lfo);
         const float x = r.getX() + r.getWidth() * fr, y = r.getCentreY() - v * r.getHeight() * 0.5f;
         g.setColour(pal.mod); g.fillRect(x - 0.5f, r.getY(), 1.0f, r.getHeight()); g.fillRect(x - 3.5f, y - 3.5f, 7.0f, 7.0f);
     }
 private:
-    FinTranceProcessor& proc;
+    TenetProcessor& proc;
 };
 
 // Output waveform and peak meters for the header.
 class ScopeView : public juce::Component {
 public:
-    explicit ScopeView(FinTranceProcessor& p) : proc(p) { setTitle("Output"); }
+    explicit ScopeView(TenetProcessor& p) : proc(p) { setTitle("Output"); }
     void tick() { repaint(); }
     void paint(juce::Graphics& g) override {
         const auto& pal = Look::of(*this).pal;
         auto r = getLocalBounds().toFloat();
         auto meters = r.removeFromRight(14.0f); r.removeFromRight(8.0f);
-        const int mask = FinTranceProcessor::kScopeSize - 1, n = 600, w = proc.scopeWrite.load();
+        const int mask = TenetProcessor::kScopeSize - 1, n = 600, w = proc.scopeWrite.load();
         int start = w - n - 1;
         for (int back = 0; back < 1400; ++back) { // steady picture: start on a rising zero crossing
             const int i = w - n - 1 - back;
@@ -375,7 +375,7 @@ public:
         }
     }
 private:
-    FinTranceProcessor& proc;
+    TenetProcessor& proc;
 };
 
 } // namespace ui

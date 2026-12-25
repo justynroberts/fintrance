@@ -4,12 +4,12 @@
 #include "../core/Presets.h"
 #include <cstdio>
 #include <fstream>
-using namespace fintrance;
+using namespace tenet;
 
 struct Result { float peak, loud; bool finite; int unknown; };
 
 static Result render(int index, float masterDb, std::vector<float>* outL = nullptr, std::vector<float>* outR = nullptr) {
-    static std::unique_ptr<Wavetable> tabs[16];
+    static std::unique_ptr<Wavetable> tabs[64];
     Engine e; e.prepare(48000);
     applyPatch(index, e.params);
     e.params[pMaster] = masterDb;
